@@ -102,6 +102,19 @@
   .out-row.vis .out-check { border-color: var(--orange); color: var(--orange); }
   .out-check:hover { border-color: #fff; }
 
+  /* rigging + hierarchy workspace */
+  .rig-card { background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.075); border-radius: 11px; padding: .55rem; }
+  .rig-action { display:flex; align-items:center; justify-content:center; gap:.35rem; min-height:32px; border-radius:8px; padding:.35rem .45rem; font-size:10.5px; font-weight:700; color:#dedee3; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.075); }
+  .rig-action:hover { background:rgba(255,255,255,.11); color:#fff; }
+  .rig-action.primary { color:#ffd4a0; border-color:rgba(240,154,62,.35); background:rgba(240,154,62,.12); }
+  .rig-action.active { color:#8be28b; border-color:rgba(83,193,83,.42); background:rgba(83,193,83,.12); }
+  .rig-note { font-size:9.5px; line-height:1.45; color:#85858e; }
+  .outliner-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:3px 3px 7px; }
+  .outliner-actions button { min-width:0; padding:.38rem .2rem; font-size:9.5px; font-weight:700; border-radius:7px; color:#cfcfd5; background:rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.07); }
+  .outliner-actions button:hover { background:rgba(240,154,62,.12); color:#ffd4a0; }
+  .out-row.child-row { margin-left:15px; border-left:1px solid rgba(255,255,255,.11); border-radius:0 9px 9px 0; }
+  .out-row.multi-sel { background:rgba(61,139,253,.13); outline:1px solid rgba(61,139,253,.28); }
+
   /* right panel */
   .rp-tab { flex: 1; text-align: center; font-size: 10.5px; font-weight: 700; letter-spacing: .1em; padding: .45rem 0;
             color: #8f8f96; border-radius: 0; border-bottom: 2px solid transparent; }
@@ -146,6 +159,8 @@
   .kf-mark:active { cursor: grabbing; }
   .kf-mark:hover { background: #fff; }
   .kf-mark.at-frame { background: var(--blue); box-shadow: 0 0 8px rgba(61,139,253,.7); }
+  .kf-mark.bone-kf { background:#b78cff; bottom:31px; height:12px; width:5px; }
+  .kf-mark.bone-kf.at-frame { background:#d4b9ff; box-shadow:0 0 9px rgba(183,140,255,.8); }
   #tlPlayhead { position: absolute; top: 4px; bottom: 4px; width: 2px; margin-left: -1px; background: var(--blue);
                 z-index: 10; pointer-events: none; border-radius: 2px; }
   #tlPlayhead.playing { background: var(--green); box-shadow: 0 0 8px rgba(83,193,83,.8); }
@@ -304,8 +319,13 @@
 
   <!-- scene / outliner -->
   <div id="rpScene" class="flex-1 overflow-y-auto p-1.5">
+    <div class="outliner-actions">
+      <button id="btnGroupSelected" title="Group selected objects (Ctrl+G)">▦ Group</button>
+      <button id="btnUngroupSelected" title="Ungroup selected group">Ungroup</button>
+      <button id="btnSeparateParts" title="Split imported model into separate objects">Separate</button>
+    </div>
     <div id="outList"></div>
-    <div class="text-[9.5px] text-[#77777e] leading-relaxed px-1 pt-2">Tip: checkbox = visibility · click = select · double-click name = rename</div>
+    <div class="text-[9.5px] text-[#77777e] leading-relaxed px-1 pt-2">Tip: checkbox = visibility · Ctrl-click = multi-select · double-click name = rename</div>
   </div>
 
   <!-- object inspector -->
@@ -349,6 +369,29 @@
         <button id="btnLookThru" class="mini-btn w-full mt-1.5">Look through camera</button>
       </div>
 
+      <div id="secRig" class="rig-card mt-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="sec-title" style="margin:.1rem 0 .5rem;flex:1">RIG / SKELETON</div>
+          <span id="rigStatus" class="text-[9px] text-[#8f8f96]">Not rigged</span>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnAutoRig" class="rig-action primary">✦ Auto Rig</button>
+          <button id="btnManualRig" class="rig-action">＋ Manual Rig</button>
+          <button id="btnPlaceBone" class="rig-action">Place Bone</button>
+          <button id="btnShowBones" class="rig-action">Show Bones</button>
+        </div>
+        <div class="mt-2">
+          <div class="text-[9px] text-[#85858e] mb-1">PARENT / ACTIVE BONE</div>
+          <select id="selRigBone" class="fld"><option value="">No bones</option></select>
+          <button id="btnEditBone" class="rig-action w-full mt-1.5">Move Selected Bone</button>
+        </div>
+        <div class="rig-note mt-2" id="rigHint">Auto Rig creates a starting humanoid skeleton with approximate weights. Manual Rig lets you click the model to place connected bones. Choose a bone and Move Selected Bone to pose it; press K or Key to add bone keyframes.</div>
+      </div>
+      <div id="secImportedAnim" class="rig-card mt-2 hidden">
+        <div class="sec-title" style="margin:.1rem 0 .5rem">IMPORTED ANIMATION</div>
+        <select id="selImportedAnim" class="fld"></select>
+        <div class="rig-note mt-2" id="importAnimInfo">Animation clips embedded in GLB / GLTF / FBX appear here. Scrub or play the timeline to preview.</div>
+      </div>
       <div class="sec-title">KEYFRAMES</div>
       <div id="keyChips" class="flex flex-wrap gap-1"></div>
     </div>
@@ -426,7 +469,8 @@
 <div id="toasts"></div>
 <input id="fileOpen" type="file" accept=".json,application/json" class="hidden">
 <input id="fileTex"  type="file" accept="image/*" class="hidden">
-<input id="fileModel" type="file" accept=".obj,.glb,.gltf" class="hidden">
+<input id="fileModel" type="file" accept=".obj,.glb,.gltf,.fbx,.mtl,.bin,image/*" multiple class="hidden">
+<input id="fileModelFolder" type="file" webkitdirectory directory multiple class="hidden">
 
 <!-- boot watchdog -->
 <script>
@@ -472,6 +516,10 @@ window.__prismaBooted = false;
     const state = {
       objects: [],            // records: {id, kind, shape, name, root, mesh, light, cam, mat, params, text, keys, visible}
       selectedId: null,
+      selectedIds: [],
+      manualRigMode: null,
+      activeBoneName: '',
+      rigEditBone: null,
       mode: 'anim',           // 'anim' | 'model'  (ribbon)
       editMode: 'object',     // 'object' | 'vertex' | 'edge' | 'face' (modeling)
       tool: 'translate',      // gizmo tool
@@ -483,6 +531,7 @@ window.__prismaBooted = false;
       interp: 'smooth',
       autoKey: true,
       lookThruId: null,
+      lookThruRestore: null,
       world: {
         preset: 'studio',
         skyTop: '#78c4f5', skyHor: '#dfeef8',
@@ -691,6 +740,7 @@ window.__prismaBooted = false;
       Text:     { restY: 0.00, icon: 'text' },
     };
     const KIND_ICON = (rec) =>
+      rec.kind === 'group'  ? 'group' :
       rec.kind === 'light'  ? (rec.shape === 'Sun' ? 'sun' : rec.shape === 'Spot' ? 'spot' : 'bulb') :
       rec.kind === 'camera' ? 'camBody' : (SHAPE_META[rec.shape] || {}).icon || 'box';
 
@@ -734,7 +784,7 @@ window.__prismaBooted = false;
         mat: { color: opts.mat?.color || '#d0d4da', rough: 0.55, metal: 0.05, opacity: 1,
                emissive: '#000000', emissiveI: 0, wire: false, flat: false, tex: opts.mat?.tex || null },
         keys: (opts.keys || []).map(k => ({ f: k.f, p: [...k.p], r: [...k.r], s: [...k.s] })),
-        visible: true, edited: false,
+        visible: true, edited: false, boneTracks: {},
         text: opts.text ? { ...opts.text } : null,
       };
       if (opts.pos) mesh.position.set(opts.pos[0], meta.restY, opts.pos[2]);
@@ -815,7 +865,10 @@ window.__prismaBooted = false;
       lens.rotation.x = Math.PI / 2;
       lens.position.set(0, 0.02, -0.33);
       lens.castShadow = true;
-      const cam = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 400);
+      const cam = new THREE.PerspectiveCamera(55, 16 / 9, 0.05, 1000000);
+      // Three.js cameras look down local -Z. Put the optical origin just in
+      // front of the physical lens so the lens barrel cannot appear as a black donut.
+      cam.position.set(0, 0.02, -0.64);
       group.add(body, lens, cam);
       const count = (state.counters['Camera'] || 0) + 1;
       state.counters['Camera'] = count;
@@ -876,6 +929,50 @@ window.__prismaBooted = false;
       }
     }
 
+    function createGroupRecord(name = 'Group', children = []) {
+      const root = new THREE.Group();
+      root.name = name;
+      const box = new THREE.Box3();
+      children.forEach(child => { child.root.updateWorldMatrix(true, true); box.union(new THREE.Box3().setFromObject(child.root)); });
+      if (!box.isEmpty()) box.getCenter(root.position);
+      scene.add(root);
+      const rec = { id: ++state.uid, kind: 'group', shape: 'Group', name, root, mesh: null,
+        keys: [], visible: true, childIds: children.map(c => c.id) };
+      root.userData.recId = rec.id;
+      for (const child of children) {
+        root.attach(child.root); // preserve world transform while making it a child
+        child.parentGroupId = rec.id;
+      }
+      state.objects.push(rec);
+      return rec;
+    }
+
+    function groupSelectedObjects() {
+      const ids = new Set(state.selectedIds || []);
+      if (ids.size < 2) return toast('Select two or more objects in the Scene list (Ctrl-click)', 'warn');
+      const children = state.objects.filter(o => ids.has(o.id) && o.kind !== 'group' && !o.parentGroupId);
+      if (children.length < 2) return toast('Choose at least two top-level objects to group', 'warn');
+      const group = createGroupRecord('Group ' + (state.objects.filter(o => o.kind === 'group').length + 1), children);
+      afterSceneChange(); refreshAllUI(); select(group.id);
+      historyPush('group objects');
+      toast(`Grouped ${children.length} objects`, 'ok');
+    }
+
+    function ungroupRecord(rec) {
+      if (!rec || rec.kind !== 'group') return false;
+      for (const child of state.objects.filter(o => o.parentGroupId === rec.id)) {
+        scene.attach(child.root); // keep the current world transform
+        child.parentGroupId = null;
+      }
+      scene.remove(rec.root);
+      state.objects = state.objects.filter(o => o !== rec);
+      state.selectedId = null; state.selectedIds = [];
+      afterSceneChange(); refreshAllUI();
+      historyPush('ungroup');
+      toast(`Ungrouped ${rec.name}`, 'ok');
+      return true;
+    }
+
     /* ---------------------- serialization (clipboard / save / undo) ----- */
     function serializeRec(rec) {
       const d = {
@@ -884,6 +981,9 @@ window.__prismaBooted = false;
         pos: rec.root.position.toArray(), rot: [rec.root.rotation.x, rec.root.rotation.y, rec.root.rotation.z],
         scl: rec.root.scale.toArray(),
       };
+      if (rec.parentGroupId != null) d.parentGroupId = rec.parentGroupId;
+      if (rec.boneTracks) d.boneTracks = Object.fromEntries(Object.entries(rec.boneTracks).map(([name, keys]) => [name, keys.map(k => ({ f:k.f, p:[...k.p], r:[...k.r], s:[...k.s] }))]));
+      if (rec.kind === 'group') d.childIds = state.objects.filter(o => o.parentGroupId === rec.id).map(o => o.id);
       if (rec.kind === 'mesh') { d.mat = { ...rec.mat }; d.edited = rec.edited; d.text = rec.text ? { ...rec.text } : null; d.imported = !!rec.imported; }
       if (rec.kind === 'light') d.params = { ...rec.params };
       if (rec.kind === 'camera') d.params = { ...rec.params };
@@ -905,7 +1005,15 @@ window.__prismaBooted = false;
 
     async function deserializeRec(d) {
       let rec;
-      if (d.kind === 'light') rec = addLight(d.shape, { name: d.name, params: d.params, pos: d.pos, rot: d.rot, keys: d.keys });
+      if (d.kind === 'group') {
+        const root = new THREE.Group();
+        root.name = d.name || 'Group';
+        rec = { id: ++state.uid, kind: 'group', shape: 'Group', name: d.name || 'Group', root, mesh: null,
+          keys: (d.keys || []).map(k => ({ f:k.f, p:[...k.p], r:[...k.r], s:[...k.s] })), visible: d.visible !== false, childIds: d.childIds || [] };
+        root.position.fromArray(d.pos || [0,0,0]); root.rotation.set(...(d.rot || [0,0,0])); root.scale.fromArray(d.scl || [1,1,1]);
+        root.visible = rec.visible; root.userData.recId = rec.id; scene.add(root); state.objects.push(rec);
+      }
+      else if (d.kind === 'light') rec = addLight(d.shape, { name: d.name, params: d.params, pos: d.pos, rot: d.rot, keys: d.keys });
       else if (d.kind === 'camera') rec = addCamera({ name: d.name, params: d.params, pos: d.pos, rot: d.rot, keys: d.keys });
       else {
         if (d.shape === 'Text') {
@@ -936,6 +1044,7 @@ window.__prismaBooted = false;
         Object.assign(rec.mat, d.mat);
         rec.mat.tex = d.mat.tex || null;
         rec.edited = !!d.edited;
+        rec.boneTracks = d.boneTracks || {};
         let g = rec.mesh.geometry;
         if (d.posArr && d.idxArr) {
           // topology-edited mesh: full position + index rebuild
@@ -962,7 +1071,8 @@ window.__prismaBooted = false;
         rec.root.visible = rec.visible;
         applyMat(rec);
       }
-      if (d.id != null) rec.id = d.id;      // keep ids stable through undo/save (fresh ids otherwise)
+      if (d.id != null) { rec.id = d.id; rec.root.traverse(o => { o.userData.recId = d.id; }); }
+      if (d.parentGroupId != null) rec.parentGroupId = d.parentGroupId;
       if (Number.isFinite(rec.id)) state.uid = Math.max(state.uid, rec.id);
       rec.visible = d.visible !== false;
       rec.root.visible = rec.visible;
@@ -984,12 +1094,22 @@ window.__prismaBooted = false;
       select(null);
       for (const rec of [...state.objects]) disposeRec(rec);
       state.objects = [];
+      state.selectedIds = [];
       state.counters = {};
       Object.assign(state.world, data.world || {});
       state.len = data.len || 100; state.fps = data.fps || 30;
       state.interp = data.interp || 'smooth'; state.autoKey = data.autoKey !== false;
       try {
-        for (const d of (data.objects || [])) await deserializeRec({ ...d, id: undefined });
+        for (const d of (data.objects || [])) await deserializeRec({ ...d });
+        // Restore group hierarchy after every referenced record exists.
+        for (const group of state.objects.filter(o => o.kind === 'group')) {
+          const ids = new Set(group.childIds || []);
+          for (const child of state.objects.filter(o => ids.has(o.id) || o.parentGroupId === group.id)) {
+            if (child === group) continue;
+            group.root.add(child.root); // saved child transforms are already group-local
+            child.parentGroupId = group.id;
+          }
+        }
       } finally {
         historyLock--;
       }
@@ -1006,10 +1126,14 @@ window.__prismaBooted = false;
       if (gizmo.object === rec.root || (editAnchor && editAnchorRec === rec)) detachGizmo();
       if (editRec === rec) exitEditMode();
       if (rec.helper) { scene.remove(rec.helper); rec.helper.dispose?.(); }
-      scene.remove(rec.root);
-      rec.root.traverse(o => {
+      if (rec.rigHelper) { scene.remove(rec.rigHelper); rec.rigHelper.geometry?.dispose(); const hm=Array.isArray(rec.rigHelper.material)?rec.rigHelper.material:[rec.rigHelper.material]; hm.forEach(m=>m?.dispose?.()); rec.rigHelper=null; }
+      rec.root.parent?.remove(rec.root);
+      if (rec.kind !== 'group') rec.root.traverse(o => {
         if (o.geometry) o.geometry.dispose();
-        if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) { if (m.map) m.map.dispose(); m.dispose(); }
+        }
       });
       if (state.lookThruId === rec.id) exitLookThru();
       if (state.selectedId === rec.id) { state.selectedId = null; selBox.visible = false; }
@@ -1017,6 +1141,11 @@ window.__prismaBooted = false;
 
     function deleteObject(rec) {
       if (!rec) return;
+      if (rec.kind === 'group') return ungroupRecord(rec);
+      if (rec.parentGroupId != null) {
+        const parent = state.objects.find(o => o.id === rec.parentGroupId && o.kind === 'group');
+        if (parent) parent.root.remove(rec.root);
+      }
       disposeRec(rec);
       state.objects = state.objects.filter(o => o !== rec);
       afterSceneChange();
@@ -1033,6 +1162,7 @@ window.__prismaBooted = false;
     function copySelected() {
       const o = sel();
       if (!o) return toast('Nothing selected to copy', 'warn');
+      if (o.kind === 'group') return toast('Ungroup first or copy the individual objects inside the group', 'warn');
       state.clipboard = serializeRec(o);
       toast(`Copied ${o.name}`, 'ok');
     }
@@ -1053,18 +1183,38 @@ window.__prismaBooted = false;
     function duplicateSelected() { copySelected(); return pasteClipboard(); }
 
     /* ============================== SELECTION ========================== */
-    function select(id) {
-      const prev = sel();
-      if (prev) {
-        if (prev.kind === 'mesh') prev.mesh.material.emissive.set(prev.mat.emissive);
-        if (prev.helper) prev.helper.visible = false;
+    function select(id, options = {}) {
+      const extend = !!options.extend;
+      if (!extend && state.manualRigMode && state.manualRigMode.recId !== id) {
+        state.manualRigMode = null;
       }
-      state.selectedId = id;
+      if (!extend && id !== state.selectedId) state.rigEditBone = null;
+      const prev = sel();
+      if (prev && prev.kind === 'mesh' && prev.mat && prev.mesh?.material) {
+        const mats = Array.isArray(prev.mesh.material) ? prev.mesh.material : [prev.mesh.material];
+        mats.forEach(m => m?.emissive?.set?.(prev.mat.emissive || '#000000'));
+      }
+      if (prev?.helper) prev.helper.visible = false;
+      if (prev?.rigHelper) prev.rigHelper.visible = false;
+
+      if (extend && id != null) {
+        const arr = new Set(state.selectedIds || []);
+        if (arr.has(id)) arr.delete(id); else arr.add(id);
+        state.selectedIds = [...arr];
+        state.selectedId = state.selectedIds.length ? state.selectedIds[state.selectedIds.length - 1] : null;
+      } else {
+        state.selectedId = id;
+        state.selectedIds = id == null ? [] : [id];
+      }
       const o = sel();
       if (state.editMode !== 'object') exitEditMode();
-      if (o) {
-        if (o.kind === 'mesh') o.mesh.material.emissive.set('#2a1c0c');
+      if (o && state.selectedIds.length === 1) {
+        if (o.kind === 'mesh' && o.mat && o.mesh?.material) {
+          const mats = Array.isArray(o.mesh.material) ? o.mesh.material : [o.mesh.material];
+          mats.forEach(m => m?.emissive?.set?.('#2a1c0c'));
+        }
         if (o.helper) o.helper.visible = true;
+        if (o.rigHelper) o.rigHelper.visible = true;
         if (state.tool !== 'select') gizmo.attach(o.root);
         selBox.object = o.root;
         selBox.update();
@@ -1078,7 +1228,7 @@ window.__prismaBooted = false;
       renderTimeline();
       updateHud();
       updateCtxBar();
-      if (o) showObjectTab(); else showSceneTab();
+      if (o && state.selectedIds.length === 1) showObjectTab(); else showSceneTab();
     }
 
     function detachGizmo() { gizmo.detach(); if (editAnchor) { gizmo.detach(); } }
@@ -1088,6 +1238,10 @@ window.__prismaBooted = false;
       let hasBounds = false;
       for (const rec of state.objects) {
         if (!rec || rec.visible === false || !rec.root || !rec.root.visible) continue;
+        if (rec.parentGroupId != null) {
+          const parentGroup = state.objects.find(g => g.id === rec.parentGroupId && g.kind === 'group');
+          if (parentGroup && (parentGroup.visible === false || !parentGroup.root.visible)) continue;
+        }
         rec.root.updateWorldMatrix(true, true);
         const objectBox = new THREE.Box3().setFromObject(rec.root);
         if (objectBox.isEmpty()) continue;
@@ -1190,12 +1344,13 @@ window.__prismaBooted = false;
       downPos = null;
       if (moved > 6 || gizmo.dragging || gizmo.axis) return;
 
+      if (state.manualRigMode) { placeManualBoneFromPointer(e); return; }
       if (state.mode === 'model' && state.editMode !== 'object') { pickEditElement(e); return; }
 
       const r = renderer.domElement.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       raycaster.setFromCamera(ndc, activeCam);
-      const pickables = state.objects.filter(o => o.visible && o.root.visible).map(o => o.mesh);
+      const pickables = state.objects.filter(o => o.kind !== 'group' && o.root?.isObject3D && o.visible && o.root.visible).map(o => o.root);
       const hits = raycaster.intersectObjects(pickables, true);   // recursive: hits grouped/import model parts
       select(hits.length ? hits[0].object.userData.recId : null);
     });
@@ -1208,15 +1363,21 @@ window.__prismaBooted = false;
         return;
       }
       let html = '';
-      for (const o of state.objects) {
-        const isSel = o.id === state.selectedId;
+      const groups = state.objects.filter(o => o.kind === 'group');
+      const appendRow = (o, child = false) => {
+        const isSel = (state.selectedIds || []).includes(o.id);
         html += `
-          <div class="out-row ${isSel ? 'sel' : ''} ${o.visible ? 'vis' : ''}" data-id="${o.id}">
+          <div class="out-row ${isSel ? 'sel multi-sel' : ''} ${child ? 'child-row' : ''} ${o.visible ? 'vis' : ''}" data-id="${o.id}">
             <span class="out-ic">${icS(KIND_ICON(o), 15)}</span>
             <span class="out-name" title="${escapeHtml(o.name)}">${escapeHtml(o.name)}</span>
             <span class="out-check" data-vis title="Visibility">${icS('check', 11)}</span>
           </div>`;
+      };
+      for (const g of groups) {
+        appendRow(g, false);
+        for (const child of state.objects.filter(o => o.parentGroupId === g.id)) appendRow(child, true);
       }
+      for (const o of state.objects.filter(o => o.kind !== 'group' && !o.parentGroupId)) appendRow(o, false);
       list.innerHTML = html;
     }
 
@@ -1231,8 +1392,16 @@ window.__prismaBooted = false;
         refreshOutliner();
         return;
       }
-      select(rec.id);
+      select(rec.id, { extend: e.ctrlKey || e.metaKey || e.shiftKey });
     });
+
+    $('btnGroupSelected').addEventListener('click', groupSelectedObjects);
+    $('btnUngroupSelected').addEventListener('click', () => {
+      const rec = sel();
+      if (!rec || rec.kind !== 'group') return toast('Select a group first', 'warn');
+      ungroupRecord(rec);
+    });
+    $('btnSeparateParts').addEventListener('click', () => separateSelectedParts());
     $('outList').addEventListener('dblclick', (e) => {
       const nameEl = e.target.closest('.out-name');
       if (!nameEl) return;
@@ -1343,28 +1512,339 @@ window.__prismaBooted = false;
     }
 
     function applyMat(rec, { skipHistory = false } = {}) {
-      const m = rec.mesh.material, mat = rec.mat;
-      m.color.set(mat.color);
-      m.roughness = mat.rough; m.metalness = mat.metal;
-      m.opacity = mat.opacity; m.transparent = mat.opacity < 0.999;
-      m.wireframe = mat.wire; m.flatShading = mat.flat;
-      m.emissive.set(mat.emissive); m.emissiveIntensity = mat.emissiveI;
-      if (m.map && m.map.userData.src !== mat.tex) { m.map.dispose(); m.map = null; }
-      if (!m.map && mat.tex) {
-        new THREE.TextureLoader().load(mat.tex, (t) => {
-          if (rec.mat.tex !== mat.tex) return;
-          t.colorSpace = THREE.SRGBColorSpace;
-          t.userData.src = mat.tex;
-          m.map = t; m.color.set('#ffffff'); m.needsUpdate = true;
-        });
-      } else if (m.map) { m.color.set('#ffffff'); }
-      m.needsUpdate = true;
+      if (!rec?.mesh?.material || !rec.mat) return;
+      const materials = Array.isArray(rec.mesh.material) ? rec.mesh.material : [rec.mesh.material];
+      for (const m of materials) {
+        if (!m) continue;
+        m.color?.set?.(rec.mat.color);
+        if ('roughness' in m) m.roughness = rec.mat.rough;
+        if ('metalness' in m) m.metalness = rec.mat.metal;
+        if ('opacity' in m) { m.opacity = rec.mat.opacity; m.transparent = rec.mat.opacity < 0.999; }
+        if ('wireframe' in m) m.wireframe = rec.mat.wire;
+        if ('flatShading' in m) m.flatShading = rec.mat.flat;
+        m.emissive?.set?.(rec.mat.emissive);
+        if ('emissiveIntensity' in m) m.emissiveIntensity = rec.mat.emissiveI;
+        if (m.map && m.map.userData.src !== rec.mat.tex) { m.map.dispose(); m.map = null; }
+        if (!m.map && rec.mat.tex && m.isMeshStandardMaterial) {
+          const textureSource = rec.mat.tex;
+          new THREE.TextureLoader().load(textureSource, (t) => {
+            if (rec.mat.tex !== textureSource) { t.dispose(); return; }
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.userData.src = textureSource;
+            m.map = t; m.color.set('#ffffff'); m.needsUpdate = true;
+          });
+        } else if (m.map) m.color?.set?.('#ffffff');
+        m.needsUpdate = true;
+      }
       if (!skipHistory) historyPush('material');
+    }
+
+    // Rigging helpers -----------------------------------------------------
+    function meshDescendants(root) {
+      const found = [];
+      root?.traverse?.(o => { if (o.isMesh && o.geometry?.attributes?.position) found.push(o); });
+      return found;
+    }
+
+    function ensureRigRoot(rec) {
+      if (!rec.root.isMesh) return rec.root;
+      const old = rec.root;
+      const parent = old.parent || scene;
+      const wrapper = new THREE.Group();
+      wrapper.name = (old.name || rec.name) + ' Armature Root';
+      wrapper.position.copy(old.position);
+      wrapper.quaternion.copy(old.quaternion);
+      wrapper.scale.copy(old.scale);
+      old.position.set(0, 0, 0); old.quaternion.identity(); old.scale.set(1, 1, 1);
+      parent.add(wrapper); wrapper.add(old);
+      rec.root = wrapper; rec.mesh = old;
+      wrapper.userData.recId = rec.id;
+      return wrapper;
+    }
+
+    function rootLocalBounds(rec) {
+      const root = rec.root;
+      root.updateWorldMatrix(true, true);
+      const invRoot = root.matrixWorld.clone().invert();
+      const bounds = new THREE.Box3();
+      for (const mesh of meshDescendants(root)) {
+        mesh.geometry.computeBoundingBox?.();
+        if (!mesh.geometry.boundingBox) continue;
+        const toRoot = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
+        bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(toRoot));
+      }
+      return bounds;
+    }
+
+    function rootAbsoluteBonePositions(rec, bones) {
+      const result = new Map();
+      rec.root.updateWorldMatrix(true, true);
+      const invRoot = rec.root.matrixWorld.clone().invert();
+      const world = new THREE.Vector3();
+      for (const bone of bones) {
+        bone.getWorldPosition(world);
+        result.set(bone, world.clone().applyMatrix4(invRoot));
+      }
+      return result;
+    }
+
+    function attachRigHelper(rec) {
+      if (rec.rigHelper) { scene.remove(rec.rigHelper); rec.rigHelper.geometry?.dispose(); const hm=Array.isArray(rec.rigHelper.material)?rec.rigHelper.material:[rec.rigHelper.material]; hm.forEach(m=>m?.dispose?.()); }
+      rec.rigHelper = new THREE.SkeletonHelper(rec.root);
+      rec.rigHelper.visible = state.selectedId === rec.id;
+      rec.rigHelper.renderOrder = 999;
+      scene.add(rec.rigHelper);
+      return rec.rigHelper;
+    }
+
+    function updateRigBoneSelect(rec) {
+      const selectEl = $('selRigBone');
+      if (!selectEl) return;
+      const bones = rec?.rigBones || [];
+      selectEl.innerHTML = bones.length ? bones.map((b, i) => `<option value="${i}">${escapeHtml(b.name || `Bone ${i+1}`)}</option>`).join('') : '<option value="">No bones</option>';
+      const idx = bones.findIndex(b => b.name === state.activeBoneName);
+      if (idx >= 0) selectEl.value = String(idx);
+      else if (bones.length) { state.activeBoneName = bones[0].name; selectEl.value = '0'; }
+    }
+
+    function buildRigPanel(rec) {
+      let skinned = meshDescendants(rec.root).find(m => m.isSkinnedMesh && m.skeleton);
+      if ((!rec.rigBones || !rec.rigBones.length) && skinned) {
+        rec.rigSkeleton = skinned.skeleton;
+        rec.rigBones = [...skinned.skeleton.bones];
+        rec.rigged = true;
+        attachRigHelper(rec);
+      }
+      const n = rec.rigBones?.length || 0;
+      $('rigStatus').textContent = n ? `${n} bones` : 'Not rigged';
+      $('rigStatus').style.color = n ? '#8be28b' : '#8f8f96';
+      $('btnShowBones').classList.toggle('active', !!rec.rigHelper?.visible);
+      $('btnShowBones').textContent = rec.rigHelper?.visible ? 'Hide Bones' : 'Show Bones';
+      $('btnEditBone').classList.toggle('active', !!state.rigEditBone && rec.rigBones?.includes(state.rigEditBone));
+      $('btnPlaceBone').classList.toggle('active', !!state.manualRigMode && state.manualRigMode.recId === rec.id);
+      $('btnPlaceBone').textContent = state.manualRigMode?.recId === rec.id ? 'Click model…' : 'Place Bone';
+      updateRigBoneSelect(rec);
+      const clips = rec.animations || [];
+      $('secImportedAnim').classList.toggle('hidden', clips.length === 0);
+      if (clips.length) {
+        $('selImportedAnim').innerHTML = clips.map((clip, i) => `<option value="${i}">${escapeHtml(clip.name || `Animation ${i+1}`)} (${clip.duration.toFixed(2)}s)</option>`).join('');
+        $('selImportedAnim').value = String(rec.activeClip || 0);
+        $('importAnimInfo').textContent = `${clips.length} embedded clip${clips.length === 1 ? '' : 's'} · timeline playback at ${state.fps} fps`;
+      }
+    }
+
+    function addRigBone(rec, rootLocalPosition, name, parentBone = null) {
+      const root = ensureRigRoot(rec);
+      const bone = new THREE.Bone();
+      bone.name = name || `Bone ${(rec.rigBones?.length || 0) + 1}`;
+      const worldPoint = root.localToWorld(rootLocalPosition.clone());
+      if (parentBone) {
+        parentBone.updateWorldMatrix(true, false);
+        parentBone.add(bone);
+        bone.position.copy(parentBone.worldToLocal(worldPoint.clone()));
+      } else {
+        root.add(bone);
+        bone.position.copy(root.worldToLocal(worldPoint.clone()));
+      }
+      rec.rigBones = rec.rigBones || [];
+      rec.rigBones.push(bone);
+      state.activeBoneName = bone.name;
+      return bone;
+    }
+
+    function bindRigWeights(rec) {
+      const root = rec.root;
+      const bones = rec.rigBones || [];
+      if (!bones.length) throw new Error('Create at least one bone first');
+      root.updateWorldMatrix(true, true);
+      const invRoot = root.matrixWorld.clone().invert();
+      const absMap = rootAbsoluteBonePositions(rec, bones);
+      const bonePoints = bones.map(b => absMap.get(b) || b.position.clone());
+      const meshes = meshDescendants(root);
+      if (!meshes.length) throw new Error('No mesh geometry found to bind');
+      const skeleton = new THREE.Skeleton(bones);
+      skeleton.calculateInverses();
+
+      for (let mesh of meshes) {
+        const parent = mesh.parent;
+        const wasSkinned = mesh.isSkinnedMesh;
+        const geo = mesh.geometry.clone();
+        const position = geo.attributes.position;
+        const vertexCount = position.count;
+        const indices = new Uint16Array(vertexCount * 4);
+        const weights = new Float32Array(vertexCount * 4);
+        const toRoot = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
+        const point = new THREE.Vector3();
+        for (let v = 0; v < vertexCount; v++) {
+          point.fromBufferAttribute(position, v).applyMatrix4(toRoot);
+          const nearest = bonePoints.map((bp, bi) => ({ bi, d: point.distanceToSquared(bp) }))
+            .sort((a, b) => a.d - b.d).slice(0, Math.min(4, bonePoints.length));
+          let total = 0;
+          const raw = nearest.map(x => 1 / Math.max(0.000025, x.d));
+          total = raw.reduce((a, b) => a + b, 0) || 1;
+          for (let k = 0; k < 4; k++) {
+            const chosen = nearest[k] || nearest[0];
+            indices[v * 4 + k] = chosen.bi;
+            weights[v * 4 + k] = k < nearest.length ? raw[k] / total : 0;
+          }
+        }
+        geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
+        geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+        let skinned = mesh;
+        if (!wasSkinned) {
+          skinned = new THREE.SkinnedMesh(geo, mesh.material);
+          skinned.name = mesh.name;
+          skinned.position.copy(mesh.position); skinned.quaternion.copy(mesh.quaternion); skinned.scale.copy(mesh.scale);
+          skinned.castShadow = mesh.castShadow; skinned.receiveShadow = mesh.receiveShadow;
+          skinned.visible = mesh.visible; skinned.renderOrder = mesh.renderOrder;
+          skinned.userData = { ...mesh.userData };
+          while (mesh.children.length) skinned.add(mesh.children[0]);
+          parent.add(skinned); parent.remove(mesh);
+          if (rec.mesh === mesh) rec.mesh = skinned;
+        } else {
+          skinned.geometry.dispose();
+          skinned.geometry = geo;
+        }
+        skinned.bind(skeleton);
+        skinned.normalizeSkinWeights();
+      }
+      root.updateWorldMatrix(true, true);
+      rec.rigSkeleton = skeleton;
+      rec.rigged = true;
+      rec.rigMode = rec.rigMode || 'manual';
+      attachRigHelper(rec);
+      refreshOutliner();
+      return skeleton;
+    }
+
+    function createAutoRig(rec) {
+      if (!rec || rec.kind !== 'mesh') return toast('Select a mesh or imported model first', 'warn');
+      if (meshDescendants(rec.root).some(m => m.isSkinnedMesh && m.skeleton)) {
+        rec.rigBones = [...meshDescendants(rec.root).find(m => m.isSkinnedMesh).skeleton.bones];
+        rec.rigged = true; rec.rigSkeleton = meshDescendants(rec.root).find(m => m.isSkinnedMesh).skeleton;
+        attachRigHelper(rec); buildRigPanel(rec);
+        return toast('This model already contains a skeleton', 'ok');
+      }
+      try {
+        const root = ensureRigRoot(rec);
+        const box = rootLocalBounds(rec);
+        if (box.isEmpty()) throw new Error('Could not measure the model');
+        const min = box.min, max = box.max;
+        const h = Math.max(max.y - min.y, 0.01), w = Math.max(max.x - min.x, h * 0.35);
+        const cx = (min.x + max.x) / 2, cz = (min.z + max.z) / 2;
+        const sx = Math.max(w * 0.12, h * 0.035);
+        const layout = [
+          ['Root', [cx, min.y, cz], null],
+          ['Hips', [cx, min.y + h*.52, cz], 'Root'],
+          ['Spine', [cx, min.y + h*.64, cz], 'Hips'],
+          ['Chest', [cx, min.y + h*.76, cz], 'Spine'],
+          ['Neck', [cx, min.y + h*.88, cz], 'Chest'],
+          ['Head', [cx, min.y + h*.98, cz], 'Neck'],
+          ['LeftShoulder', [cx-sx, min.y+h*.77, cz], 'Chest'],
+          ['LeftUpperArm', [cx-sx*2, min.y+h*.73, cz], 'LeftShoulder'],
+          ['LeftLowerArm', [cx-sx*3.2, min.y+h*.68, cz], 'LeftUpperArm'],
+          ['LeftHand', [cx-sx*4, min.y+h*.65, cz], 'LeftLowerArm'],
+          ['RightShoulder', [cx+sx, min.y+h*.77, cz], 'Chest'],
+          ['RightUpperArm', [cx+sx*2, min.y+h*.73, cz], 'RightShoulder'],
+          ['RightLowerArm', [cx+sx*3.2, min.y+h*.68, cz], 'RightUpperArm'],
+          ['RightHand', [cx+sx*4, min.y+h*.65, cz], 'RightLowerArm'],
+          ['LeftUpperLeg', [cx-sx*.72, min.y+h*.38, cz], 'Hips'],
+          ['LeftLowerLeg', [cx-sx*.72, min.y+h*.18, cz], 'LeftUpperLeg'],
+          ['LeftFoot', [cx-sx*.72, min.y+h*.03, cz-h*.06], 'LeftLowerLeg'],
+          ['RightUpperLeg', [cx+sx*.72, min.y+h*.38, cz], 'Hips'],
+          ['RightLowerLeg', [cx+sx*.72, min.y+h*.18, cz], 'RightUpperLeg'],
+          ['RightFoot', [cx+sx*.72, min.y+h*.03, cz-h*.06], 'RightLowerLeg'],
+        ];
+        const boneByName = new Map(); rec.rigBones = [];
+        for (const [name, xyz, parentName] of layout) {
+          const parent = parentName ? boneByName.get(parentName) : null;
+          const bone = addRigBone(rec, new THREE.Vector3(...xyz), name, parent);
+          boneByName.set(name, bone);
+        }
+        rec.rigMode = 'auto';
+        bindRigWeights(rec);
+        buildRigPanel(rec); refreshObjectPanel(); historyPush('auto rig');
+        toast(`Auto Rig created ${rec.rigBones.length} bones. Check the weights and bone placement.`, 'ok');
+      } catch (err) { console.error(err); toast('Auto Rig failed: ' + err.message, 'err'); }
+    }
+
+    function startManualRig(rec) {
+      if (!rec || rec.kind !== 'mesh') return toast('Select a mesh first', 'warn');
+      const existing = meshDescendants(rec.root).find(m => m.isSkinnedMesh && m.skeleton);
+      if (existing && !rec.rigBones?.length) {
+        rec.rigSkeleton = existing.skeleton; rec.rigBones = [...existing.skeleton.bones]; rec.rigged = true;
+      }
+      if (!rec.rigBones?.length) {
+        const box = rootLocalBounds(rec);
+        if (box.isEmpty()) return toast('Could not measure the model', 'err');
+        const rootPos = new THREE.Vector3((box.min.x+box.max.x)/2, box.min.y, (box.min.z+box.max.z)/2);
+        rec.rigBones = [];
+        addRigBone(rec, rootPos, 'Root', null);
+        rec.rigMode = 'manual';
+        try { bindRigWeights(rec); } catch (err) { return toast('Manual rig setup failed: ' + err.message, 'err'); }
+      }
+      state.activeBoneName = rec.rigBones[0]?.name || '';
+      state.manualRigMode = null;
+      buildRigPanel(rec); refreshObjectPanel();
+      toggleBonePlacement(rec);
+      toast('Manual rig ready. Choose a parent bone, then click Place Bone and click the model.', 'ok');
+    }
+
+    function toggleBonePlacement(rec = sel()) {
+      if (!rec || rec.kind !== 'mesh' || !rec.rigBones?.length) return toast('Start Manual Rig first', 'warn');
+      const active = state.manualRigMode?.recId === rec.id;
+      state.manualRigMode = active ? null : { recId: rec.id };
+      buildRigPanel(rec);
+      toast(state.manualRigMode ? 'Bone placement active — click a point on the model' : 'Bone placement ended');
+    }
+
+    function placeManualBoneFromPointer(e) {
+      const rec = state.objects.find(o => o.id === state.manualRigMode?.recId);
+      if (!rec) { state.manualRigMode = null; return false; }
+      const rect = renderer.domElement.getBoundingClientRect();
+      ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, activeCam);
+      const hits = raycaster.intersectObjects(meshDescendants(rec.root), true);
+      if (!hits.length) { toast('Click directly on the model surface', 'warn'); return true; }
+      const rootLocal = rec.root.worldToLocal(hits[0].point.clone());
+      const parentIndex = Number($('selRigBone').value);
+      const parentBone = rec.rigBones[parentIndex] || rec.rigBones[0] || null;
+      const bone = addRigBone(rec, rootLocal, `Bone ${rec.rigBones.length + 1}`, parentBone);
+      try { bindRigWeights(rec); buildRigPanel(rec); refreshObjectPanel(); historyPush('add rig bone');
+        toast(`Added ${bone.name} under ${parentBone?.name || 'Armature'}`, 'ok');
+      } catch (err) { toast('Could not bind bone: ' + err.message, 'err'); }
+      return true;
+    }
+
+    function toggleRigBones(rec = sel()) {
+      if (!rec || !rec.rigHelper) return toast('This model has no skeleton yet', 'warn');
+      rec.rigHelper.visible = !rec.rigHelper.visible;
+      buildRigPanel(rec);
+    }
+
+    function selectImportedClip(rec, index) {
+      if (!rec?.mixer || !rec.animations?.length) return;
+      index = clamp(Number(index) || 0, 0, rec.animations.length - 1);
+      for (const action of rec.animationActions || []) action.stop();
+      rec.activeClip = index;
+      const clip = rec.animations[index];
+      const action = rec.mixer.clipAction(clip);
+      action.reset(); action.enabled = true; action.paused = false; action.play();
+      rec.animationActions = [action];
+      rec.mixer.setTime(Math.max(0, state.frame / state.fps));
+      $('selImportedAnim').value = String(index);
+      toast(`Selected animation: ${clip.name || `Animation ${index+1}`}`, 'ok');
     }
 
     function refreshObjectPanel() {
       const o = sel();
       const badge = $('chipMeta');
+      if ((state.selectedIds || []).length > 1) {
+        $('objEmpty').classList.remove('hidden');
+        $('objEmpty').textContent = `${state.selectedIds.length} objects selected. Use Group to combine them.`;
+        $('objBody').classList.add('hidden');
+        return;
+      }
       if (!o) {
         $('objEmpty').classList.remove('hidden');
         $('objBody').classList.add('hidden');
@@ -1374,11 +1854,20 @@ window.__prismaBooted = false;
       $('objBody').classList.remove('hidden');
       if (document.activeElement !== $('inName')) $('inName').value = o.name;
       $('chipType').textContent = o.kind === 'mesh' ? o.shape : (o.kind === 'light' ? `${o.shape} Light` : 'Camera');
-      if (o.kind === 'mesh') {
-        const g = o.mesh.geometry;
-        const tris = Math.round((g.index ? g.index.count : g.attributes.position.count) / 3);
-        badge.textContent = `${g.attributes.position.count} verts · ${tris} tris`;
+      if (o.kind === 'group') {
+        badge.textContent = `${state.objects.filter(c => c.parentGroupId === o.id).length} parts`;
+        $('chipType').textContent = 'Group';
+        $('secMaterial').classList.add('hidden'); $('secLight').classList.add('hidden'); $('secCam').classList.add('hidden');
+        $('secRig').classList.add('hidden'); $('secImportedAnim').classList.add('hidden');
+      } else if (o.kind === 'mesh') {
+        const g = o.mesh?.geometry;
+        const verts = g?.attributes?.position?.count || 0;
+        const tris = Math.round((g?.index ? g.index.count : verts) / 3);
+        badge.textContent = `${verts.toLocaleString()} verts · ${tris.toLocaleString()} tris`;
+        $('chipType').textContent = o.shape || 'Mesh';
         $('secMaterial').classList.remove('hidden'); $('secLight').classList.add('hidden'); $('secCam').classList.add('hidden');
+        $('secRig').classList.remove('hidden');
+        buildRigPanel(o);
         $('inColor').value = o.mat.color;
         $('btnWire').classList.toggle('on', o.mat.wire);
         $('btnFlat').classList.toggle('on', o.mat.flat);
@@ -1387,10 +1876,12 @@ window.__prismaBooted = false;
       } else if (o.kind === 'light') {
         badge.textContent = `${fmt(o.light.intensity)} power`;
         $('secMaterial').classList.add('hidden'); $('secLight').classList.remove('hidden'); $('secCam').classList.add('hidden');
+        $('secRig').classList.add('hidden'); $('secImportedAnim').classList.add('hidden');
         buildLightRows(o);
       } else {
         badge.textContent = `fov ${o.params.fov}°`;
         $('secMaterial').classList.add('hidden'); $('secLight').classList.add('hidden'); $('secCam').classList.remove('hidden');
+        $('secRig').classList.add('hidden'); $('secImportedAnim').classList.add('hidden');
         buildCamRows(o);
         $('btnLookThru').classList.toggle('green-on', state.lookThruId === o.id);
         $('btnLookThru').textContent = state.lookThruId === o.id ? 'Exit camera view' : 'Look through camera';
@@ -1429,7 +1920,34 @@ window.__prismaBooted = false;
       if (e.target.closest('#btnTex')) $('fileTex').click();
       if (e.target.closest('#btnTexClr')) { o.mat.tex = null; applyMat(o); toast('Texture removed'); }
       if (e.target.closest('#btnLookThru')) toggleLookThru(o);
+      if (e.target.closest('#btnAutoRig')) createAutoRig(o);
+      if (e.target.closest('#btnManualRig')) startManualRig(o);
+      if (e.target.closest('#btnPlaceBone')) toggleBonePlacement(o);
+      if (e.target.closest('#btnShowBones')) toggleRigBones(o);
     });
+    $('selRigBone').addEventListener('change', (e) => {
+      const o = sel(); const bone = o?.rigBones?.[Number(e.target.value)];
+      if (bone) state.activeBoneName = bone.name;
+      state.rigEditBone = null;
+      if (o && state.tool !== 'select') gizmo.attach(o.root); else detachGizmo();
+      buildRigPanel(o);
+    });
+    $('btnEditBone').addEventListener('click', () => {
+      const o = sel(); const bone = o?.rigBones?.[Number($('selRigBone').value)];
+      if (!bone) return toast('Choose a bone first', 'warn');
+      if (state.rigEditBone === bone) {
+        state.rigEditBone = null;
+        if (state.tool !== 'select') gizmo.attach(o.root); else detachGizmo();
+        toast('Bone edit mode ended');
+      } else {
+        state.rigEditBone = bone;
+        gizmo.setMode(state.tool === 'select' ? 'translate' : state.tool);
+        gizmo.attach(bone);
+        toast(`Editing ${bone.name} — use the gizmo to adjust its position`, 'ok');
+      }
+      buildRigPanel(o);
+    });
+    $('selImportedAnim').addEventListener('change', (e) => selectImportedClip(sel(), e.target.value));
     rpObject.addEventListener('input', (e) => {
       if (e.target.id === 'inLightColor') { const o = sel(); if (o?.kind === 'light') { o.params.color = e.target.value; applyLightParams(o); } }
     });
@@ -1477,21 +1995,53 @@ window.__prismaBooted = false;
     function toggleLookThru(rec) {
       if (state.lookThruId === rec.id) { exitLookThru(); return; }
       if (rec.kind !== 'camera' || !rec.cam) return toast('Select a camera object first', 'warn');
+      // Keep the camera transform alive, but hide its physical housing while
+      // rendering from the optical camera. Also suppress editor overlays so
+      // helpers, rig lines, and the camera frustum cannot cover the preview.
+      state.lookThruRestore = {
+        cameraRoot: { root: rec.root, visible: rec.root.visible },
+        helpers: state.objects.flatMap(o => [
+          o.helper ? { object: o.helper, visible: o.helper.visible } : null,
+          o.rigHelper ? { object: o.rigHelper, visible: o.rigHelper.visible } : null,
+        ]).filter(Boolean),
+        gridVisible: grid ? grid.visible : null,
+        selectionVisible: selBox.visible,
+      };
+      rec.root.visible = false;
+      for (const item of state.lookThruRestore.helpers) item.object.visible = false;
+      if (grid) grid.visible = false;
+      selBox.visible = false;
       state.lookThruId = rec.id;
       activeCam = lookCam;
       orbit.enabled = false;
       detachGizmo();
-      selBox.visible = false;
       syncLookThroughCamera();
-      toast(`Looking through ${rec.name} — Esc or the button exits`, 'ok');
+      toast(`Looking through ${rec.name} — camera housing and editor overlays hidden · Esc exits`, 'ok');
       refreshObjectPanel();
     }
     function exitLookThru() {
       state.lookThruId = null;
       activeCam = camera;
       orbit.enabled = true;
+      const restore = state.lookThruRestore;
+      if (restore) {
+        if (restore.cameraRoot?.root) restore.cameraRoot.root.visible = restore.cameraRoot.visible;
+        for (const item of restore.helpers || []) if (item.object) item.object.visible = item.visible;
+        if (grid && restore.gridVisible !== null) grid.visible = restore.gridVisible;
+        selBox.visible = restore.selectionVisible;
+      }
+      state.lookThruRestore = null;
       const o = sel();
-      if (o) { gizmo.attach(o.root); selBox.object = o.root; selBox.update(); selBox.visible = true; }
+      if (o) {
+        if (state.tool !== 'select' && !state.rigEditBone) gizmo.attach(o.root);
+        if (!restore) {
+          if (o.helper) o.helper.visible = true;
+          if (o.rigHelper) o.rigHelper.visible = true;
+          selBox.object = o.root; selBox.update(); selBox.visible = true;
+        } else if (selBox.visible) {
+          selBox.object = o.root; selBox.update();
+        }
+      }
       refreshObjectPanel();
     }
 
@@ -1714,6 +2264,11 @@ window.__prismaBooted = false;
     }
 
     function onGizmoMove() {
+      if (state.rigEditBone && gizmo.object === state.rigEditBone) {
+        const o = sel();
+        if (o?.rigHelper) o.rigHelper.update();
+        return;
+      }
       if (editAnchor && gizmo.object === editAnchor && editRec) {
         const geom = editRec.mesh.geometry;
         const delta = new THREE.Vector3().subVectors(editAnchor.position, editCentroid0);
@@ -1735,6 +2290,15 @@ window.__prismaBooted = false;
     }
 
     function onGizmoDone() {
+      if (state.rigEditBone && gizmo.object === state.rigEditBone) {
+        const o = sel(); if (o?.rigHelper) o.rigHelper.update();
+        if (o && state.mode === 'anim' && state.autoKey) {
+          upsertBoneKey(o, state.rigEditBone, Math.round(state.frame));
+          renderTimeline(); renderKeyChips();
+        }
+        historyPush('bone transform');
+        return;
+      }
       if (editAnchor && gizmo.object === editAnchor && editRec) {
         editRec.edited = true;
         historyPush('mesh edit');
@@ -2068,7 +2632,8 @@ window.__prismaBooted = false;
         <div class="menu-item" data-act="open">${icS('folder', 15)}Open scene…</div>
         <div class="menu-item" data-act="save">${icS('save', 15)}Save scene (.json)</div>
         <div class="menu-sep"></div>
-        <div class="menu-item" data-act="importM">${icS('importM', 15)}Import model… (.obj / .glb)</div>
+        <div class="menu-item" data-act="importM">${icS('importM', 15)}Import model… (.glb / .gltf / .fbx / .obj)</div>
+        <div class="menu-item" data-act="importFolder">${icS('folder', 15)}Import model folder + assets…</div>
         <div class="menu-item" data-act="exportG">${icS('exportM', 15)}Export model (.glb)</div>
         <div class="menu-sep"></div>
         <div class="menu-item" data-act="png">${icS('image', 15)}Render image (PNG)</div>
@@ -2088,6 +2653,7 @@ window.__prismaBooted = false;
       if (act === 'open') $('fileOpen').click();
       if (act === 'save') saveScene();
       if (act === 'importM') $('fileModel').click();
+      if (act === 'importFolder') $('fileModelFolder').click();
       if (act === 'exportG') exportGLB();
       if (act === 'png') renderPNG();
       if (act === 'video') openRenderModal();
@@ -2129,7 +2695,7 @@ window.__prismaBooted = false;
         $(id).classList.toggle('active', t === tool);
       }
       if (tool === 'select') detachGizmo();
-      else { gizmo.setMode(tool); const o = sel(); if (o && state.editMode === 'object' && !editAnchor) gizmo.attach(o.root); }
+      else { gizmo.setMode(tool); const o = sel(); if (o && state.editMode === 'object' && !editAnchor) gizmo.attach(state.rigEditBone && o.rigBones?.includes(state.rigEditBone) ? state.rigEditBone : o.root); }
     }
     $('btnSelect').addEventListener('click', () => setTool('select'));
     $('btnMove').addEventListener('click', () => setTool('translate'));
@@ -2193,14 +2759,49 @@ window.__prismaBooted = false;
       return { p: lerpArr(a.p, b.p, t), r: lerpArr(a.r, b.r, t), s: lerpArr(a.s, b.s, t) };
     }
 
+    function upsertBoneKey(rec, bone, f) {
+      if (!rec || !bone) return;
+      rec.boneTracks = rec.boneTracks || {};
+      const track = rec.boneTracks[bone.name] || (rec.boneTracks[bone.name] = []);
+      const key = { f, p: bone.position.toArray(), r: [bone.rotation.x, bone.rotation.y, bone.rotation.z], s: bone.scale.toArray() };
+      const idx = track.findIndex(k => k.f === f);
+      if (idx >= 0) track[idx] = key; else track.push(key);
+      track.sort((a,b) => a.f - b.f);
+    }
+
+    function applyBoneTracks(rec, frame) {
+      if (!rec?.rigBones?.length || !rec.boneTracks) return;
+      for (const bone of rec.rigBones) {
+        const keys = rec.boneTracks[bone.name];
+        if (!keys?.length) continue;
+        const pose = sampleKeys(keys, frame);
+        bone.position.fromArray(pose.p);
+        bone.rotation.set(pose.r[0], pose.r[1], pose.r[2]);
+        bone.scale.fromArray(pose.s);
+      }
+    }
+
     function applyAnimation(f) {
       for (const o of state.objects) {
-        if (!o.keys.length) continue;
-        if (gizmo.dragging && gizmo.object === o.root) continue;
-        const s = sampleKeys(o.keys, f);
-        o.root.position.fromArray(s.p);
-        o.root.rotation.set(s.r[0], s.r[1], s.r[2]);
-        o.root.scale.fromArray(s.s);
+        if (o.keys?.length) {
+          if (!(gizmo.dragging && gizmo.object === o.root)) {
+            const s = sampleKeys(o.keys, f);
+            o.root.position.fromArray(s.p);
+            o.root.rotation.set(s.r[0], s.r[1], s.r[2]);
+            o.root.scale.fromArray(s.s);
+          }
+        }
+        if (o.mixer && o.animations?.length) {
+          const clip = o.animations[o.activeClip || 0];
+          if (clip) {
+            const action = o.animationActions?.[0] || o.mixer.clipAction(clip);
+            if (!o.animationActions?.length) { action.play(); o.animationActions = [action]; }
+            action.paused = false;
+            o.mixer.setTime(Math.max(0, f / state.fps));
+          }
+        }
+        applyBoneTracks(o, f);
+        if (o.rigHelper?.visible) o.rigHelper.update();
       }
       const o = sel();
       if (o) syncXformInputs(o);
@@ -2224,15 +2825,30 @@ window.__prismaBooted = false;
     function addKeyframe() {
       const o = sel();
       if (!o) return toast('Select an object before keyframing', 'warn');
-      upsertKey(o, Math.round(state.frame));
-      renderTimeline(); renderKeyChips(); refreshOutliner();
-      toast(`Keyframe — ${o.name} @ frame ${Math.round(state.frame)}`, 'ok');
+      if (state.rigEditBone && o.rigBones?.includes(state.rigEditBone)) {
+        upsertBoneKey(o, state.rigEditBone, Math.round(state.frame));
+        renderTimeline(); renderKeyChips(); refreshOutliner();
+        toast(`Bone keyframe — ${state.rigEditBone.name} @ frame ${Math.round(state.frame)}`, 'ok');
+      } else {
+        upsertKey(o, Math.round(state.frame));
+        renderTimeline(); renderKeyChips(); refreshOutliner();
+        toast(`Keyframe — ${o.name} @ frame ${Math.round(state.frame)}`, 'ok');
+      }
     }
 
     function deleteKeyframeAtFrame(frameArg) {
       const o = sel();
       if (!o) return toast('Select an object first', 'warn');
       const f = Math.round(frameArg ?? state.frame);
+      if (state.rigEditBone && o.rigBones?.includes(state.rigEditBone)) {
+        const track = o.boneTracks?.[state.rigEditBone.name] || [];
+        const idx = track.findIndex(k => k.f === f);
+        if (idx < 0) return toast(`${state.rigEditBone.name} has no keyframe at frame ${f}`, 'warn');
+        track.splice(idx, 1);
+        renderTimeline(); renderKeyChips(); applyAnimation(state.frame);
+        toast(`Deleted ${state.rigEditBone.name} keyframe @ frame ${f}`);
+        return;
+      }
       const i = o.keys.findIndex(k => k.f === f);
       if (i < 0) return toast(`${o.name} has no keyframe at frame ${f}`, 'warn');
       o.keys.splice(i, 1);
@@ -2246,19 +2862,23 @@ window.__prismaBooted = false;
       const o = sel();
       $('chipMeta').textContent = $('chipMeta').textContent || '';
       if (!o) { chips.innerHTML = ''; return; }
-      if (!o.keys.length) {
-        chips.innerHTML = '<span class="text-[10.5px] text-[#77777e]">No keyframes yet — pose the object, pick a frame, press <b class="text-[#f0c069]">Key</b>.</span>';
+      const bone = state.rigEditBone && o.rigBones?.includes(state.rigEditBone) ? state.rigEditBone : null;
+      const keys = bone ? (o.boneTracks?.[bone.name] || []) : (o.keys || []);
+      const subject = bone ? bone.name : o.name;
+      if (!keys.length) {
+        chips.innerHTML = `<span class="text-[10.5px] text-[#77777e]">No ${bone ? 'bone ' : ''}keyframes yet — pose ${escapeHtml(subject)}, choose a frame and press <b class="text-[#f0c069]">Key</b>.</span>`;
         return;
       }
       chips.innerHTML = '';
-      for (const k of o.keys) {
+      for (const k of keys) {
         const b = document.createElement('button');
         b.className = 'mini-btn';
         b.title = 'Click: jump · ×: delete';
-        b.innerHTML = `<span style="color:#f0c069">◆</span>${k.f}<span class="chip-x" data-x style="color:#8a8a90"> ×</span>`;
+        b.innerHTML = `<span style="color:${bone ? '#b78cff' : '#f0c069'}">◆</span>${k.f}<span class="chip-x" data-x style="color:#8a8a90"> ×</span>`;
         b.addEventListener('click', (e) => {
           if (e.target.closest('[data-x]')) {
-            o.keys = o.keys.filter(x => x !== k);
+            if (bone) o.boneTracks[bone.name] = (o.boneTracks[bone.name] || []).filter(x => x !== k);
+            else o.keys = o.keys.filter(x => x !== k);
             renderTimeline(); renderKeyChips(); refreshOutliner(); applyAnimation(state.frame);
             toast(`Deleted keyframe @ frame ${k.f}`);
           } else setFrame(k.f);
@@ -2288,13 +2908,21 @@ window.__prismaBooted = false;
       let html = '';
       for (const o of state.objects) {
         const isSel = o.id === state.selectedId;
-        for (const k of o.keys) {
+        for (const k of (o.keys || [])) {
           if (k.f > state.len) continue;
           const at = Math.round(state.frame) === k.f && isSel ? ' at-frame' : '';
           const dim = isSel ? '' : ' opacity-40';
           const h = isSel ? '' : ' style="height:9px;bottom:18px"';
           html += `<div class="kf-mark${at}${dim}" data-oid="${o.id}" data-f="${k.f}" ${h}
                     title="${escapeHtml(o.name)} @ ${k.f}${isSel ? ' — drag to move · double-click to delete' : ''}"></div>`;
+        }
+        for (const [boneName, track] of Object.entries(o.boneTracks || {})) for (const k of track) {
+          if (k.f > state.len) continue;
+          const activeBone = state.rigEditBone?.name === boneName;
+          const at = Math.round(state.frame) === k.f && isSel && activeBone ? ' at-frame' : '';
+          const dim = isSel && activeBone ? '' : ' opacity-40';
+          html += `<div class="kf-mark bone-kf${at}${dim}" data-oid="${o.id}" data-bone="${escapeHtml(boneName)}" data-f="${k.f}"
+                    title="${escapeHtml(o.name)} · ${escapeHtml(boneName)} @ ${k.f} — drag to move · double-click to delete"></div>`;
         }
       }
       tlKeys.innerHTML = html;
@@ -2311,7 +2939,8 @@ window.__prismaBooted = false;
       if (!(state.playing && document.activeElement === fi)) fi.value = Math.round(state.frame);
       document.querySelectorAll('#tlKeys .kf-mark').forEach(m => {
         const isSelObj = Number(m.dataset.oid) === state.selectedId;
-        m.classList.toggle('at-frame', isSelObj && Number(m.dataset.f) === Math.round(state.frame));
+        const isActiveTrack = !m.dataset.bone || m.dataset.bone === state.rigEditBone?.name;
+        m.classList.toggle('at-frame', isSelObj && isActiveTrack && Number(m.dataset.f) === Math.round(state.frame));
       });
       updateHud();
     }
@@ -2338,9 +2967,20 @@ window.__prismaBooted = false;
         const oid = Number(mark.dataset.oid);
         const o = state.objects.find(x => x.id === oid);
         if (!o) return;
-        if (o.id !== state.selectedId) { select(oid); return; }
-        const key = o.keys.find(k => k.f === Number(mark.dataset.f));
-        if (key) markerDrag = { obj: o, key };
+        if (o.id !== state.selectedId) select(oid);
+        if (mark.dataset.bone) {
+          const bone = o.rigBones?.find(b => b.name === mark.dataset.bone);
+          if (!bone) return;
+          state.rigEditBone = bone; state.activeBoneName = bone.name;
+          if (state.tool !== 'select') gizmo.attach(bone); else gizmo.setMode('translate');
+          const track = o.boneTracks?.[bone.name] || [];
+          const key = track.find(k => k.f === Number(mark.dataset.f));
+          if (key) markerDrag = { obj:o, key, boneName:bone.name };
+          renderKeyChips(); buildRigPanel(o);
+        } else {
+          const key = o.keys.find(k => k.f === Number(mark.dataset.f));
+          if (key) markerDrag = { obj: o, key };
+        }
       } else {
         scrubbing = true;
         setFrame(frameFromEvent(e));
@@ -2348,13 +2988,14 @@ window.__prismaBooted = false;
     });
     tlTrack.addEventListener('pointermove', (e) => {
       if (markerDrag) {
-        const { obj, key } = markerDrag;
+        const { obj, key, boneName } = markerDrag;
+        const keys = boneName ? (obj.boneTracks[boneName] || []) : obj.keys;
         const f = clamp(frameFromEvent(e), 0, state.len);
         if (f !== key.f) {
-          obj.keys = obj.keys.filter(k => k !== key && k.f !== f);
+          const collision = keys.find(k => k !== key && k.f === f);
+          if (collision) keys.splice(keys.indexOf(collision), 1);
           key.f = f;
-          obj.keys.push(key);
-          obj.keys.sort((a, b) => a.f - b.f);
+          keys.sort((a, b) => a.f - b.f);
           renderTimeline();
         }
       } else if (scrubbing) setFrame(frameFromEvent(e));
@@ -2372,6 +3013,11 @@ window.__prismaBooted = false;
     tlTrack.addEventListener('dblclick', (e) => {
       const mark = e.target.closest('.kf-mark');
       if (!mark) return;
+      if (mark.dataset.bone) {
+        const o = state.objects.find(x => x.id === Number(mark.dataset.oid));
+        const bone = o?.rigBones?.find(b => b.name === mark.dataset.bone);
+        if (o && bone) { if (sel()?.id !== o.id) select(o.id); state.rigEditBone = bone; state.activeBoneName = bone.name; }
+      }
       deleteKeyframeAtFrame(Number(mark.dataset.f));
     });
 
@@ -2491,7 +3137,7 @@ window.__prismaBooted = false;
     }
     function newScene() {
       for (const rec of [...state.objects]) disposeRec(rec);
-      state.objects = []; state.counters = {}; state.selectedId = null; state.clipboard = null;
+      state.objects = []; state.counters = {}; state.selectedId = null; state.selectedIds = []; state.clipboard = null;
       selBox.visible = false; detachGizmo();
       afterSceneChange(); refreshAllUI();
       clearAutosave();
@@ -2522,71 +3168,183 @@ window.__prismaBooted = false;
       e.target.value = '';
     });
 
-    /* ---- 3D model import (.obj / .glb) — Prisma-style multi-format workflow ---- */
-    async function importModelFile(file) {
+    /* ---- Multi-format model import: GLB / GLTF / FBX / OBJ ---------------- */
+    async function importModelFile(file, companionFiles = [file]) {
       const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const valid = ['obj', 'glb', 'gltf', 'fbx'];
+      if (!valid.includes(ext)) return toast('Choose a .glb, .gltf, .fbx or .obj model file', 'err');
+      const objectUrls = [];
       try {
         toast(`Importing ${file.name}…`, 'warn');
-        let root;
+        const assetMap = new Map();
+        for (const asset of companionFiles || []) {
+          const url = URL.createObjectURL(asset); objectUrls.push(url);
+          const relative = (asset.webkitRelativePath || asset.name).replace(/\\/g, '/').toLowerCase();
+          assetMap.set(relative, url);
+          assetMap.set(asset.name.toLowerCase(), url);
+        }
+        const manager = new THREE.LoadingManager();
+        manager.setURLModifier((url) => {
+          if (/^(data:|blob:|https?:)/i.test(url)) return url;
+          let clean = decodeURIComponent(url.split(/[?#]/)[0]).replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+          if (assetMap.has(clean)) return assetMap.get(clean);
+          const base = clean.split('/').pop();
+          if (assetMap.has(base)) return assetMap.get(base);
+          return url;
+        });
+
+        let root, animations = [];
         if (ext === 'obj') {
           const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js');
-          root = new OBJLoader().parse(await file.text());
-        } else if (ext === 'glb' || ext === 'gltf') {
+          const objText = await file.text();
+          const mtlFile = companionFiles.find(f => f.name.toLowerCase().endsWith('.mtl'));
+          let loader = new OBJLoader(manager);
+          if (mtlFile) {
+            const { MTLLoader } = await import('three/addons/loaders/MTLLoader.js');
+            const materials = new MTLLoader(manager).parse(await mtlFile.text(), '');
+            materials.preload(); loader.setMaterials(materials);
+          }
+          root = loader.parse(objText);
+        } else if (ext === 'fbx') {
+          const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
+          const fbx = new FBXLoader(manager).parse(await file.arrayBuffer(), '');
+          root = fbx; animations = fbx.animations || [];
+        } else {
           const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-          const gltf = await new GLTFLoader().parseAsync(await file.arrayBuffer(), '');
-          root = gltf.scene;
-        } else return toast('Unsupported format — use .obj, .glb or .gltf', 'err');
+          const gltf = await new GLTFLoader(manager).parseAsync(await file.arrayBuffer(), '');
+          root = gltf.scene || gltf.scenes?.[0]; animations = gltf.animations || [];
+        }
+        if (!root) throw new Error('The file did not contain a scene');
 
-        let first = null, vc = 0;
+        let first = null, vc = 0, meshCount = 0;
         root.traverse(o => {
           if (o.isMesh) {
             if (!first) first = o;
-            vc += o.geometry.attributes.position.count;
+            meshCount++;
+            vc += o.geometry?.attributes?.position?.count || 0;
             o.castShadow = o.receiveShadow = true;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(m => { if (m?.map) m.map.colorSpace = THREE.SRGBColorSpace; });
           }
         });
-        if (!first) return toast('No mesh found in the file', 'err');
+        if (!first) throw new Error('No mesh found in the file');
 
         const bb = new THREE.Box3().setFromObject(root);
         const size = bb.getSize(new THREE.Vector3());
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const s = 2.5 / maxDim;
-        if (Math.abs(s - 1) > 0.01) root.scale.setScalar(s);
+        const normalizeScale = 2.5 / maxDim;
+        if (Math.abs(normalizeScale - 1) > 0.0001) root.scale.multiplyScalar(normalizeScale);
         bb.setFromObject(root);
-        const c = bb.getCenter(new THREE.Vector3());
-        root.position.set(-c.x, -bb.min.y, -c.z);   // centered, sitting on the grid
+        const center = bb.getCenter(new THREE.Vector3());
+        root.position.add(new THREE.Vector3(-center.x, -bb.min.y, -center.z));
 
+        const firstMat = Array.isArray(first.material) ? first.material[0] : first.material;
+        const matColor = firstMat?.color ? '#' + firstMat.color.getHexString() : '#d0d4da';
         const rec = {
           id: ++state.uid, kind: 'mesh', shape: 'Import',
-          name: file.name.replace(/\.[^.]+$/, ''),
-          root, mesh: first,
-          mat: { color: '#d0d4da', rough: 0.55, metal: 0.05, opacity: 1, emissive: '#000000', emissiveI: 0, wire: false, flat: false, tex: null },
+          name: file.name.replace(/\.[^.]+$/, ''), root, mesh: first,
+          mat: { color: matColor, rough: firstMat?.roughness ?? 0.55, metal: firstMat?.metalness ?? 0.05,
+            opacity: firstMat?.opacity ?? 1, emissive: firstMat?.emissive ? '#' + firstMat.emissive.getHexString() : '#000000',
+            emissiveI: firstMat?.emissiveIntensity ?? 0, wire: false, flat: false, tex: null },
           keys: [], visible: true, edited: false, imported: true,
+          animations, mixer: animations.length ? new THREE.AnimationMixer(root) : null,
+          animationActions: [], activeClip: 0, importFormat: ext.toUpperCase(), meshCount, boneTracks: {},
         };
+        if (rec.mixer && animations.length) {
+          const action = rec.mixer.clipAction(animations[0]); action.play(); action.paused = false;
+          rec.animationActions = [action]; rec.mixer.setTime(Math.max(0, state.frame / state.fps));
+          const clipFrames = Math.ceil(Math.max(...animations.map(c => c.duration || 0)) * state.fps);
+          if (clipFrames > state.len) { state.len = clamp(clipFrames, 10, 600); $('inLen').value = state.len; buildRuler(); }
+        }
         registerRec(rec);
-        refreshAllUI();
-        select(rec.id);
-        focusSelected();
+        // Preserve the source assets long enough for asynchronous texture requests to finish.
+        setTimeout(() => objectUrls.forEach(URL.revokeObjectURL), 60000);
+        refreshAllUI(); select(rec.id); focusSelected();
         historyPush('import model');
-        toast(`Imported ${file.name} — ${vc.toLocaleString()} verts (editable: try vertex mode!)`, 'ok');
+        const animMsg = animations.length ? ` · ${animations.length} animation clip${animations.length === 1 ? '' : 's'}` : (ext === 'obj' ? ' · OBJ is static; use Rig tools to add bones' : '');
+        toast(`Imported ${file.name} — ${meshCount} parts, ${vc.toLocaleString()} verts${animMsg}`, 'ok');
       } catch (err) {
+        objectUrls.forEach(URL.revokeObjectURL);
         console.error(err);
-        toast('Import failed: ' + err.message, 'err');
+        toast('Import failed: ' + (err?.message || String(err)), 'err');
       }
     }
+
+    function chooseModelFromFiles(files) {
+      const arr = [...(files || [])];
+      const model = arr.find(f => /\.(glb|gltf|fbx|obj)$/i.test(f.name));
+      if (!model) return toast('No supported model found. Choose a GLB, GLTF, FBX or OBJ file.', 'err');
+      importModelFile(model, arr);
+    }
     $('fileModel').addEventListener('change', (e) => {
-      const f = e.target.files[0];
-      if (f) importModelFile(f);
-      e.target.value = '';
+      chooseModelFromFiles(e.target.files); e.target.value = '';
     });
+    $('fileModelFolder').addEventListener('change', (e) => {
+      chooseModelFromFiles(e.target.files); e.target.value = '';
+    });
+
+    function separateSelectedParts() {
+      const rec = sel();
+      if (!rec || rec.kind !== 'mesh' || !rec.imported) return toast('Select an imported multi-part model first', 'warn');
+      const allMeshes = meshDescendants(rec.root);
+      if (allMeshes.some(m => m.isSkinnedMesh)) return toast('This model is skinned. Separating its meshes would break shared bone links; keep it grouped and use the Outliner instead.', 'warn');
+      if (allMeshes.length < 2) return toast('This model contains only one mesh part', 'warn');
+      rec.root.updateWorldMatrix(true, true);
+      const oldRoot = rec.root;
+      const created = [];
+      for (let i = 0; i < allMeshes.length; i++) {
+        const mesh = allMeshes[i];
+        scene.attach(mesh); // reparent while preserving the visible world transform
+        const sourceMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        const color = sourceMat?.color ? '#' + sourceMat.color.getHexString() : '#d0d4da';
+        const part = {
+          id: ++state.uid, kind: 'mesh', shape: 'Part',
+          name: mesh.name || `${rec.name} Part ${i + 1}`, root: mesh, mesh,
+          mat: { color, rough: sourceMat?.roughness ?? .55, metal: sourceMat?.metalness ?? .05,
+            opacity: sourceMat?.opacity ?? 1, emissive: sourceMat?.emissive ? '#' + sourceMat.emissive.getHexString() : '#000000',
+            emissiveI: sourceMat?.emissiveIntensity ?? 0, wire: false, flat: false, tex: null },
+          keys: [], visible: mesh.visible !== false, imported: true, edited: false,
+        };
+        registerRec(part); created.push(part);
+      }
+      scene.remove(oldRoot);
+      state.objects = state.objects.filter(o => o !== rec);
+      created.forEach((part, i) => { part.name = part.name || `${rec.name} Part ${i + 1}`; });
+      state.selectedIds = created.map(o => o.id); state.selectedId = created[0]?.id || null;
+      refreshAllUI();
+      if (created.length) select(created[0].id);
+      historyPush('separate parts');
+      toast(`Separated ${created.length} mesh parts into independent objects`, 'ok');
+    }
 
     /* ---- GLB export (three.js exporter, matches Prisma's model export) ---- */
     async function exportGLB() {
-      const roots = state.objects.map(o => o.root);
+      const roots = state.objects.filter(o => !o.parentGroupId).map(o => o.root);
       if (!roots.length) return toast('Scene is empty — nothing to export', 'warn');
       try {
         const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
-        const glb = await new GLTFExporter().parseAsync(roots, { binary: true });
+        const animations = state.objects.flatMap(o => o.animations || []);
+        for (const rec of state.objects) {
+          if (!rec.boneTracks || !rec.rigBones?.length) continue;
+          const tracks = [];
+          for (const bone of rec.rigBones) {
+            const keys = rec.boneTracks[bone.name];
+            if (!keys?.length) continue;
+            const sorted = [...keys].sort((a,b) => a.f-b.f);
+            const times = sorted.map(k => k.f / state.fps);
+            const positions = sorted.flatMap(k => k.p);
+            const scales = sorted.flatMap(k => k.s);
+            const quats = sorted.flatMap(k => {
+              const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(k.r[0], k.r[1], k.r[2]));
+              return [q.x, q.y, q.z, q.w];
+            });
+            tracks.push(new THREE.VectorKeyframeTrack(`${bone.name}.position`, times, positions));
+            tracks.push(new THREE.QuaternionKeyframeTrack(`${bone.name}.quaternion`, times, quats));
+            tracks.push(new THREE.VectorKeyframeTrack(`${bone.name}.scale`, times, scales));
+          }
+          if (tracks.length) animations.push(new THREE.AnimationClip(`${rec.name} Rig Animation`, -1, tracks));
+        }
+        const glb = await new GLTFExporter().parseAsync(roots, { binary: true, animations });
         download('prisma3d-model.glb', new Blob([glb], { type: 'model/gltf-binary' }));
         toast(`Exported ${roots.length} objects → prisma3d-model.glb`, 'ok');
       } catch (err) { toast('Export failed: ' + err.message, 'err'); }
@@ -2987,8 +3745,11 @@ window.__prismaBooted = false;
           switch back to <b>Animation</b> and drag the timeline:
           with <b>Auto-key</b> on, every move records a keyframe at the playhead. Press play to watch it interpolate.</p>
           <p><b>Viewport</b> — one-finger drag orbits · two-finger / right-drag pans · pinch / wheel zooms · tap selects.</p>
-          <p><b>Files</b> — import <b>.obj / .glb</b> models (editable like any mesh), export the scene as <b>.glb</b>; autosave keeps your work between visits.</p>
-          <p><b>Camera</b> — use Top / Front / Right / Iso to align the editor, <b>All</b> to frame every visible object, or add a Camera object and choose <b>Look through camera</b>.</p>
+          <p><b>Files</b> — import <b>.glb / .gltf / .fbx / .obj</b>. Embedded GLB/GLTF and FBX animation clips appear in the Imported Animation panel and follow the timeline. OBJ has no embedded animation; use Auto Rig or Manual Rig to animate it. For GLTF files with external textures or buffers, select the companion files too or use <b>Import model folder + assets</b>.</p>
+          <p><b>Rigging</b> — Auto Rig creates a starter humanoid skeleton with approximate automatic weights. Manual Rig starts with a root bone; choose a parent, click <b>Place Bone</b>, then click the model. Select a bone and use Move / Rotate to pose it; press <b>K</b> to key the pose. Auto weights are a starting point and may need adjustment for unusual shapes.</p>
+          <p><b>Parts & groups</b> — Ctrl-click rows in the Scene list to multi-select, then use <b>Group</b>. Select a group and choose <b>Ungroup</b> to release its children. <b>Separate</b> splits an imported multi-mesh model into independent objects; skinned models stay intact to protect their bone links.</p>
+          <p><b>Camera</b> — use Top / Front / Right / Iso to align the editor, <b>All</b> to frame every visible object, or add a Camera object and choose <b>Look through camera</b>. Camera housing, frustum helpers, rig lines and the editor grid are hidden during the camera preview and restored when you exit.</p>
+          <p><b>Saving</b> — scene JSON is useful for ordinary editor scenes. For imported models, embedded animation clips and complete rigged geometry, export a <b>.glb</b> model before closing the project; the lightweight JSON scene format does not preserve every imported hierarchy or animation detail.</p>
           <div class="pt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[10.5px] text-[#a9a9b0]">
             <span><span class="kbd">Space</span> play / pause</span><span><span class="kbd">K</span> keyframe</span>
             <span><span class="kbd">G</span> <span class="kbd">R</span> <span class="kbd">S</span> move · rotate · scale</span><span><span class="kbd">Q</span> select tool</span>
@@ -3007,7 +3768,7 @@ window.__prismaBooted = false;
           <p><b>Prisma3D Web Replica</b> — a single-file browser tribute to the <b>Prisma3D</b> mobile app
           (Animation · Modeling · Rendering). Built with Three.js and Tailwind; no install, no build step.</p>
           <p class="text-[10.5px] text-[#84848c]">Unofficial fan project, not affiliated with or endorsed by the Prisma3D team.
-          Import <b>.obj/.glb</b>, export scenes as <b>.json</b> or models as <b>.glb</b>; renders export as <b>.png</b> / <b>.mp4</b> / <b>.webm</b> / <b>.avi</b> (format support depends on the browser);
+          Import <b>.obj/.glb/.gltf/.fbx</b>, export scenes as <b>.json</b> or models as <b>.glb</b>; renders export as <b>.png</b> / <b>.mp4</b> / <b>.webm</b> / <b>.avi</b> (format support depends on the browser);
           your session autosaves locally.</p>
         </div>`);
     }
@@ -3021,6 +3782,8 @@ window.__prismaBooted = false;
         else if (e.code === 'KeyY') { e.preventDefault(); historyRedo(); }
         else if (e.code === 'KeyD') { e.preventDefault(); duplicateSelected(); }
         else if (e.code === 'KeyS') { e.preventDefault(); saveScene(); }
+        else if (e.code === 'KeyG' && e.shiftKey) { e.preventDefault(); const g = sel(); if (g?.kind === 'group') ungroupRecord(g); }
+        else if (e.code === 'KeyG') { e.preventDefault(); groupSelectedObjects(); }
         return;
       }
       switch (e.code) {
@@ -3040,7 +3803,8 @@ window.__prismaBooted = false;
         case 'ArrowLeft': setFrame(Math.round(state.frame) - (e.shiftKey ? 10 : 1)); break;
         case 'ArrowRight': setFrame(Math.round(state.frame) + (e.shiftKey ? 10 : 1)); break;
         case 'Escape':
-          if (state.lookThruId != null) exitLookThru();
+          if (state.manualRigMode) { state.manualRigMode = null; if (sel()?.kind === 'mesh') buildRigPanel(sel()); toast('Bone placement cancelled'); }
+          else if (state.lookThruId != null) exitLookThru();
           else if (state.editMode !== 'object') setEditMode('object');
           else select(null);
           break;

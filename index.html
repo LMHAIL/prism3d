@@ -306,6 +306,7 @@
   <button id="chipAutoKey" class="p-chip anim-only" title="Auto-key: moving an object in Animation mode records a keyframe"></button>
   <button id="chipKey"     class="p-chip anim-only" title="Keyframe selected object at current frame (K)"></button>
   <button id="chipDelKey"  class="p-chip anim-only" title="Delete keyframe at current frame"></button>
+  <button id="chipSnap"    class="p-chip" title="Snap to grid (Ctrl+Shift+S)"></button>
   <button id="chipWorld"   class="p-chip desktop-only" title="World settings"></button>
 </div>
 
@@ -435,6 +436,7 @@
   <button id="ctxDelete" class="ctx-btn danger"></button>
   <button id="ctxBridge" class="ctx-btn hidden" title="Bridge: connect the two selected edges with new faces — pick the second edge with Shift"></button>
   <button id="ctxExtrude" class="ctx-btn hidden" title="Extrude the selected face along its normal"></button>
+  <button id="ctxSubdivide" class="ctx-btn hidden" title="Subdivide the selected mesh to add detail"></button>
   <button id="ctxNext"   class="ctx-btn"></button>
 </div>
 
@@ -530,6 +532,8 @@ window.__prismaBooted = false;
       loop: true,
       interp: 'smooth',
       autoKey: true,
+      snap: false,            // snap to grid
+      snapValue: 0.5,         // snap increment
       lookThruId: null,
       lookThruRestore: null,
       world: {
@@ -601,6 +605,7 @@ window.__prismaBooted = false;
       extrude:  '<rect x="4" y="12" width="9" height="8" rx="1"/><path d="M8.5 12V6"/><path d="m6 8.5 2.5-2.5L11 8.5"/><path d="M17 16h4"/><path d="M19 14v4"/>',
       importM:  '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
       exportM:  '<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/>',
+      grid:     '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
     };
     const ic = (name, cls = 'w-4.5 h-4.5') =>
       `<svg class="${cls}" style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -738,6 +743,13 @@ window.__prismaBooted = false;
       Torus:    { restY: 0.32, icon: 'torus' },
       Plane:    { restY: 0.04, icon: 'plane' },
       Text:     { restY: 0.00, icon: 'text' },
+      TorusKnot: { restY: 0.80, icon: 'torus' },
+      Capsule:  { restY: 0.80, icon: 'cylinder' },
+      Octahedron: { restY: 0.80, icon: 'box' },
+      Tetrahedron: { restY: 0.75, icon: 'pyramid' },
+      Icosahedron: { restY: 0.80, icon: 'sphere' },
+      Dodecahedron: { restY: 0.80, icon: 'sphere' },
+      HalfSphere: { restY: 0.40, icon: 'sphere' },
     };
     const KIND_ICON = (rec) =>
       rec.kind === 'group'  ? 'group' :
@@ -753,6 +765,13 @@ window.__prismaBooted = false;
         case 'Pyramid':  g = new THREE.ConeGeometry(0.95, 1.5, 4, 1); g.rotateY(Math.PI / 4); break;
         case 'Torus':    g = new THREE.TorusGeometry(0.72, 0.3, 24, 64); g.rotateX(-Math.PI / 2); break;
         case 'Plane':    g = new THREE.BoxGeometry(2.2, 0.08, 2.2); break;
+        case 'TorusKnot': g = new THREE.TorusKnotGeometry(0.6, 0.2, 128, 32); break;
+        case 'Capsule':  g = new THREE.CapsuleGeometry(0.5, 1.0, 8, 16); break;
+        case 'Octahedron': g = new THREE.OctahedronGeometry(0.9, 0); break;
+        case 'Tetrahedron': g = new THREE.TetrahedronGeometry(0.9, 0); break;
+        case 'Icosahedron': g = new THREE.IcosahedronGeometry(0.9, 0); break;
+        case 'Dodecahedron': g = new THREE.DodecahedronGeometry(0.9, 0); break;
+        case 'HalfSphere': g = new THREE.SphereGeometry(0.8, 48, 32, 0, Math.PI * 2, 0, Math.PI / 2); break;
         default:         g = new THREE.BoxGeometry(1.4, 1.4, 1.4);
       }
       return g;
@@ -2075,6 +2094,8 @@ window.__prismaBooted = false;
       $('ctxBridge').classList.toggle('hidden', !bridgeReady);
       const extrudeReady = hasSel && state.mode === 'model' && state.editMode === 'face' && editSel?.type === 'face';
       $('ctxExtrude').classList.toggle('hidden', !extrudeReady);
+      const subdivideReady = hasSel && state.mode === 'model' && sel()?.kind === 'mesh' && sel()?.mesh?.geometry;
+      $('ctxSubdivide').classList.toggle('hidden', !subdivideReady);
     }
 
     /* ======================== MESH EDIT (V/E/F) ======================== */
@@ -2285,7 +2306,27 @@ window.__prismaBooted = false;
         selBox.update();
       } else {
         const o = sel();
-        if (o) { syncXformInputs(o); selBox.update(); }
+        if (o) {
+          // Apply snapping to transform
+          if (state.snap && gizmo.object === o.root) {
+            const sv = state.snapValue;
+            if (state.tool === 'translate') {
+              o.root.position.x = Math.round(o.root.position.x / sv) * sv;
+              o.root.position.y = Math.round(o.root.position.y / sv) * sv;
+              o.root.position.z = Math.round(o.root.position.z / sv) * sv;
+            } else if (state.tool === 'rotate') {
+              const rotStep = Math.PI / 12; // 15 degrees
+              o.root.rotation.x = Math.round(o.root.rotation.x / rotStep) * rotStep;
+              o.root.rotation.y = Math.round(o.root.rotation.y / rotStep) * rotStep;
+              o.root.rotation.z = Math.round(o.root.rotation.z / rotStep) * rotStep;
+            } else if (state.tool === 'scale') {
+              o.root.scale.x = Math.max(0.01, Math.round(o.root.scale.x / sv) * sv);
+              o.root.scale.y = Math.max(0.01, Math.round(o.root.scale.y / sv) * sv);
+              o.root.scale.z = Math.max(0.01, Math.round(o.root.scale.z / sv) * sv);
+            }
+          }
+          syncXformInputs(o); selBox.update();
+        }
       }
     }
 
@@ -2471,6 +2512,71 @@ window.__prismaBooted = false;
       afterTopology(editRec, 'Extruded face');
     }
 
+    function subdivideSelected() {
+      const o = sel();
+      if (!o || o.kind !== 'mesh' || !o.mesh?.geometry) return toast('Select a mesh to subdivide', 'warn');
+      const geom = o.mesh.geometry;
+      const pos = geom.attributes.position;
+      const index = geom.index;
+      const triCount = Math.floor((index ? index.count : pos.count) / 3);
+      if (triCount === 0) return toast('Mesh has no faces to subdivide', 'warn');
+      if (triCount > 5000) return toast('Mesh too dense to subdivide (max 5000 faces)', 'warn');
+
+      // Build new geometry by splitting each triangle into 4
+      const newPositions = [];
+      const getV = (i) => new THREE.Vector3().fromBufferAttribute(pos, i);
+      const midpoint = (a, b) => a.clone().add(b).multiplyScalar(0.5);
+
+      for (let t = 0; t < triCount; t++) {
+        const i0 = index ? index.getX(t * 3) : t * 3;
+        const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+        const v0 = getV(i0), v1 = getV(i1), v2 = getV(i2);
+        const m01 = midpoint(v0, v1), m12 = midpoint(v1, v2), m20 = midpoint(v2, v0);
+        // 4 sub-triangles
+        const tris = [
+          [v0, m01, m20],
+          [m01, v1, m12],
+          [m20, m12, v2],
+          [m01, m12, m20],
+        ];
+        for (const tri of tris) {
+          for (const v of tri) newPositions.push(v.x, v.y, v.z);
+        }
+      }
+
+      const newGeom = new THREE.BufferGeometry();
+      newGeom.setAttribute('position', new THREE.Float32BufferAttribute(newPositions, 3));
+      // Preserve UVs if present (simple subdivision - copy from first vertex of each tri)
+      if (geom.attributes.uv) {
+        const uv = geom.attributes.uv;
+        const newUvs = [];
+        for (let t = 0; t < triCount; t++) {
+          const i0 = index ? index.getX(t * 3) : t * 3;
+          const u0 = new THREE.Vector2().fromBufferAttribute(uv, i0);
+          newUvs.push(u0.x, u0.y, u0.x, u0.y, u0.x, u0.y, u0.x, u0.y, u0.x, u0.y, u0.x, u0.y, u0.x, u0.y, u0.x, u0.y, u0.x, u0.y, u0.x, u0.y);
+        }
+        newGeom.setAttribute('uv', new THREE.Float32BufferAttribute(newUvs, 2));
+      }
+      newGeom.computeVertexNormals();
+      newGeom.computeBoundingSphere();
+
+      const oldGeom = o.mesh.geometry;
+      o.mesh.geometry = newGeom;
+      oldGeom.dispose();
+      o.edited = true;
+      o.imported = false;
+
+      // Refresh edit overlays if in edit mode
+      if (editRec === o) {
+        exitEditMode();
+        enterEditMode(o, state.editMode);
+      }
+      selBox.setFromObject(o.root);
+      historyPush('subdivide mesh');
+      toast(`Subdivided ${o.name} — ${triCount} → ${triCount * 4} faces`, 'ok');
+    }
+
     /* ============================ WORLD / ENV ========================== */
     const PRESETS = {
       studio: { label: 'Studio', sky: false, skyTop: '#78c4f5', skyHor: '#dfeef8', bg: '#3a3a3c', fog: ['#3a3a3c', 40, 130], ambient: 0.55, hemi: 0.5, sunI: 2.6, sunC: '#fff2df', exp: 1.05 },
@@ -2598,6 +2704,9 @@ window.__prismaBooted = false;
       { label: 'MESHES' },
       { shape: 'Cube' }, { shape: 'Sphere' }, { shape: 'Cylinder' }, { shape: 'Cone' },
       { shape: 'Pyramid' }, { shape: 'Torus' }, { shape: 'Plane' }, { shape: 'Text', label: '3D Text…' },
+      { shape: 'TorusKnot' }, { shape: 'Capsule' },
+      { shape: 'Octahedron' }, { shape: 'Tetrahedron' }, { shape: 'Icosahedron' }, { shape: 'Dodecahedron' },
+      { shape: 'HalfSphere' },
       { label: 'LIGHTS' },
       { shape: 'Point', kind: 'light', label: 'Point Light', icon: 'bulb' },
       { shape: 'Spot', kind: 'light', label: 'Spot Light', icon: 'spot' },
@@ -2632,6 +2741,12 @@ window.__prismaBooted = false;
         <div class="menu-item" data-act="open">${icS('folder', 15)}Open scene…</div>
         <div class="menu-item" data-act="save">${icS('save', 15)}Save scene (.json)</div>
         <div class="menu-sep"></div>
+        <div class="menu-label">ALIGN & DISTRIBUTE</div>
+        <div class="menu-item" data-act="alignGrid">${icS('grid', 15)}Align to grid</div>
+        <div class="menu-item" data-act="alignSel">${icS('select', 15)}Align selected together</div>
+        <div class="menu-item" data-act="distributeX">${icS('move', 15)}Distribute horizontally</div>
+        <div class="menu-item" data-act="distributeY">${icS('move', 15)}Distribute vertically</div>
+        <div class="menu-sep"></div>
         <div class="menu-item" data-act="importM">${icS('importM', 15)}Import model… (.glb / .gltf / .fbx / .obj)</div>
         <div class="menu-item" data-act="importFolder">${icS('folder', 15)}Import model folder + assets…</div>
         <div class="menu-item" data-act="exportG">${icS('exportM', 15)}Export model (.glb)</div>
@@ -2639,6 +2754,7 @@ window.__prismaBooted = false;
         <div class="menu-item" data-act="png">${icS('image', 15)}Render image (PNG)</div>
         <div class="menu-item" data-act="video">${icS('film', 15)}Render video…</div>
         <div class="menu-sep"></div>
+        <div class="menu-item" data-act="stats">${icS('info', 15)}Scene statistics</div>
         <div class="menu-item" data-act="help">${icS('help', 15)}Help & shortcuts</div>
         <div class="menu-item" data-act="about">${icS('info', 15)}About</div>`;
     }
@@ -2659,6 +2775,11 @@ window.__prismaBooted = false;
       if (act === 'video') openRenderModal();
       if (act === 'help') openHelp();
       if (act === 'about') openAbout();
+      if (act === 'alignGrid') alignToGrid();
+      if (act === 'alignSel') alignSelected();
+      if (act === 'distributeX') distributeObjects('x');
+      if (act === 'distributeY') distributeObjects('y');
+      if (act === 'stats') showSceneStats();
     });
     function closeMenus(except) {
       for (const id of ['addMenu', 'mainMenu']) if (id !== except) $(id).classList.remove('open');
@@ -2715,11 +2836,13 @@ window.__prismaBooted = false;
     $('ctxNext').innerHTML = icS('next', 17) + '<span>Next</span>';
     $('ctxBridge').innerHTML = icS('bridge', 17) + '<span>Bridge</span>';
     $('ctxExtrude').innerHTML = icS('extrude', 17) + '<span>Extrude</span>';
+    $('ctxSubdivide').innerHTML = icS('plus', 17) + '<span>Subdivide</span>';
     $('ctxCopy').addEventListener('click', copySelected);
     $('ctxPaste').addEventListener('click', pasteClipboard);
     $('ctxDelete').addEventListener('click', deleteSelected);
     $('ctxBridge').addEventListener('click', bridgeEdges);
     $('ctxExtrude').addEventListener('click', extrudeFace);
+    $('ctxSubdivide').addEventListener('click', subdivideSelected);
     $('ctxNext').addEventListener('click', () => {
       if (!state.objects.length) return;
       const i = state.objects.findIndex(o => o.id === state.selectedId);
@@ -2731,8 +2854,10 @@ window.__prismaBooted = false;
       $('chipAutoKey').innerHTML = `${icS('key', 13)}<span>Auto-key</span>`;
       $('chipKey').innerHTML = `${icS('key', 13)}<span>Key</span>`;
       $('chipDelKey').innerHTML = `${icS('trash', 13)}<span>Del key</span>`;
+      $('chipSnap').innerHTML = `${icS('grid', 13) || '<svg style="width:13px;height:13px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3z"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>'}<span>Snap</span>`;
       $('chipWorld').innerHTML = `${icS('gear', 13)}<span>World</span>`;
       $('chipAutoKey').classList.toggle('on', state.autoKey);
+      $('chipSnap').classList.toggle('on', state.snap);
     }
     paintChips();
     $('chipAutoKey').addEventListener('click', () => {
@@ -2742,15 +2867,20 @@ window.__prismaBooted = false;
     });
     $('chipKey').addEventListener('click', addKeyframe);
     $('chipDelKey').addEventListener('click', () => deleteKeyframeAtFrame(state.frame));
+    $('chipSnap').addEventListener('click', () => {
+      state.snap = !state.snap;
+      $('chipSnap').classList.toggle('on', state.snap);
+      toast(state.snap ? `Snap ON — grid increment ${state.snapValue}` : 'Snap OFF');
+    });
     $('chipWorld').addEventListener('click', () => { showWorldTab(); });
 
     /* ========================= ANIMATION ENGINE ======================== */
     const lerpArr = (a, b, t) => [0, 1, 2].map(i => a[i] + (b[i] - a[i]) * t);
 
     function sampleKeys(keys, f) {
-      if (keys.length === 1) return keys[0];
-      if (f <= keys[0].f) return keys[0];
-      if (f >= keys[keys.length - 1].f) return keys[keys.length - 1];
+      if (keys.length === 1) return { p: [...keys[0].p], r: [...keys[0].r], s: [...keys[0].s] };
+      if (f <= keys[0].f) return { p: [...keys[0].p], r: [...keys[0].r], s: [...keys[0].s] };
+      if (f >= keys[keys.length - 1].f) return { p: [...keys[keys.length - 1].p], r: [...keys[keys.length - 1].r], s: [...keys[keys.length - 1].s] };
       let j = 0;
       while (j < keys.length - 2 && keys[j + 1].f <= f) j++;
       const a = keys[j], b = keys[j + 1];
@@ -3149,6 +3279,88 @@ window.__prismaBooted = false;
       const data = JSON.stringify(serializeScene(), null, 1);
       download('prisma3d-scene.json', new Blob([data], { type: 'application/json' }));
       toast('Scene saved as prisma3d-scene.json', 'ok');
+    }
+
+    /* ========================= ALIGNMENT TOOLS ======================== */
+    function alignToGrid() {
+      const targets = state.selectedIds.length > 0
+        ? state.objects.filter(o => state.selectedIds.includes(o.id))
+        : state.objects.filter(o => o.kind !== 'group');
+      if (!targets.length) return toast('No objects to align', 'warn');
+      const sv = state.snapValue || 0.5;
+      for (const o of targets) {
+        o.root.position.x = Math.round(o.root.position.x / sv) * sv;
+        o.root.position.y = Math.round(o.root.position.y / sv) * sv;
+        o.root.position.z = Math.round(o.root.position.z / sv) * sv;
+      }
+      refreshAllUI();
+      historyPush('align to grid');
+      toast(`Aligned ${targets.length} object(s) to grid`, 'ok');
+    }
+
+    function alignSelected() {
+      const ids = state.selectedIds.length > 0 ? state.selectedIds : (state.selectedId ? [state.selectedId] : []);
+      if (ids.length < 2) return toast('Select 2+ objects to align', 'warn');
+      const objects = state.objects.filter(o => ids.includes(o.id));
+      // Use the first selected object as the reference
+      const ref = objects[0];
+      for (let i = 1; i < objects.length; i++) {
+        objects[i].root.position.copy(ref.root.position);
+      }
+      refreshAllUI();
+      historyPush('align selected');
+      toast(`Aligned ${objects.length - 1} object(s) to ${ref.name}`, 'ok');
+    }
+
+    function distributeObjects(axis) {
+      const ids = state.selectedIds.length > 0 ? state.selectedIds : (state.selectedId ? [state.selectedId] : []);
+      if (ids.length < 3) return toast('Select 3+ objects to distribute', 'warn');
+      const objects = state.objects.filter(o => ids.includes(o.id));
+      // Sort by the axis position
+      objects.sort((a, b) => a.root.position[axis] - b.root.position[axis]);
+      const first = objects[0].root.position[axis];
+      const last = objects[objects.length - 1].root.position[axis];
+      const step = (last - first) / (objects.length - 1);
+      for (let i = 0; i < objects.length; i++) {
+        objects[i].root.position[axis] = first + step * i;
+      }
+      refreshAllUI();
+      historyPush(`distribute ${axis}`);
+      toast(`Distributed ${objects.length} objects along ${axis.toUpperCase()}`, 'ok');
+    }
+
+    function showSceneStats() {
+      let meshCount = 0, lightCount = 0, cameraCount = 0, groupCount = 0;
+      let totalVerts = 0, totalFaces = 0;
+      for (const o of state.objects) {
+        if (o.kind === 'mesh') {
+          meshCount++;
+          if (o.mesh?.geometry) {
+            const pos = o.mesh.geometry.attributes.position;
+            if (pos) totalVerts += pos.count;
+            const idx = o.mesh.geometry.index;
+            totalFaces += idx ? idx.count / 3 : (pos ? pos.count / 3 : 0);
+          }
+        } else if (o.kind === 'light') lightCount++;
+        else if (o.kind === 'camera') cameraCount++;
+        else if (o.kind === 'group') groupCount++;
+      }
+      const stats = `
+        <div class="modal-title">${icS('info', 18)} Scene Statistics</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;font-size:12px">
+          <div class="p-chip" style="justify-content:space-between"><span>Objects</span><b>${state.objects.length}</b></div>
+          <div class="p-chip" style="justify-content:space-between"><span>Meshes</span><b>${meshCount}</b></div>
+          <div class="p-chip" style="justify-content:space-between"><span>Lights</span><b>${lightCount}</b></div>
+          <div class="p-chip" style="justify-content:space-between"><span>Cameras</span><b>${cameraCount}</b></div>
+          <div class="p-chip" style="justify-content:space-between"><span>Groups</span><b>${groupCount}</b></div>
+          <div class="p-chip" style="justify-content:space-between"><span>Vertices</span><b>${totalVerts.toLocaleString()}</b></div>
+          <div class="p-chip" style="justify-content:space-between"><span>Faces</span><b>${Math.round(totalFaces).toLocaleString()}</b></div>
+          <div class="p-chip" style="justify-content:space-between"><span>Frames</span><b>${state.len} @ ${state.fps}fps</b></div>
+        </div>
+        <div class="menu-sep" style="margin:.7rem 0"></div>
+        <div style="font-size:10px;color:#84848c">Duration: ${(state.len / state.fps).toFixed(1)}s · Keyframed objects: ${state.objects.filter(o => o.keys?.length).length}</div>
+      `;
+      openModal(stats);
     }
     $('fileOpen').addEventListener('change', (e) => {
       const f = e.target.files[0];
@@ -3741,10 +3953,12 @@ window.__prismaBooted = false;
         <div class="modal-title">${icS('help', 16)}Help & shortcuts</div>
         <div class="text-[11.5px] leading-relaxed text-[#c9c9cf] space-y-1.5">
           <p><b class="text-[#f0c069]">Workflow</b> — add objects (top-left ＋), move them with the gizmo, switch to
-          <b>Modeling</b> to edit vertices/edges/faces (<b>Extrude</b> a face, pick two edges with Shift and <b>Bridge</b> them),
+          <b>Modeling</b> to edit vertices/edges/faces (<b>Extrude</b> a face, pick two edges with Shift and <b>Bridge</b> them, <b>Subdivide</b> to add detail),
           switch back to <b>Animation</b> and drag the timeline:
           with <b>Auto-key</b> on, every move records a keyframe at the playhead. Press play to watch it interpolate.</p>
           <p><b>Viewport</b> — one-finger drag orbits · two-finger / right-drag pans · pinch / wheel zooms · tap selects.</p>
+          <p><b>Snap & Align</b> — toggle <b>Snap</b> (chip or Ctrl+Shift+S) to snap transforms to the grid.
+          Use the menu (☰) → <b>Align & Distribute</b> to align objects to grid, align selected together, or distribute along an axis.</p>
           <p><b>Files</b> — import <b>.glb / .gltf / .fbx / .obj</b>. Embedded GLB/GLTF and FBX animation clips appear in the Imported Animation panel and follow the timeline. OBJ has no embedded animation; use Auto Rig or Manual Rig to animate it. For GLTF files with external textures or buffers, select the companion files too or use <b>Import model folder + assets</b>.</p>
           <p><b>Rigging</b> — Auto Rig creates a starter humanoid skeleton with approximate automatic weights. Manual Rig starts with a root bone; choose a parent, click <b>Place Bone</b>, then click the model. Select a bone and use Move / Rotate to pose it; press <b>K</b> to key the pose. Auto weights are a starting point and may need adjustment for unusual shapes.</p>
           <p><b>Parts & groups</b> — Ctrl-click rows in the Scene list to multi-select, then use <b>Group</b>. Select a group and choose <b>Ungroup</b> to release its children. <b>Separate</b> splits an imported multi-mesh model into independent objects; skinned models stay intact to protect their bone links.</p>
@@ -3757,6 +3971,7 @@ window.__prismaBooted = false;
             <span><span class="kbd">F</span> focus selection</span><span><span class="kbd">←</span> <span class="kbd">→</span> step frame (⇧ ±10)</span>
             <span><span class="kbd">Del</span> delete object</span><span><span class="kbd">Esc</span> exit mode / deselect</span>
             <span><span class="kbd">Ctrl</span>+<span class="kbd">Z</span> undo · <span class="kbd">Y</span> redo</span><span><span class="kbd">Ctrl</span>+<span class="kbd">D</span> duplicate · <span class="kbd">S</span> save</span>
+            <span><span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">S</span> toggle snap</span><span><span class="kbd">Ctrl</span>+<span class="kbd">G</span> group · <span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">G</span> ungroup</span>
           </div>
         </div>`);
     }
@@ -3781,6 +3996,12 @@ window.__prismaBooted = false;
         if (e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? historyRedo() : historyUndo(); }
         else if (e.code === 'KeyY') { e.preventDefault(); historyRedo(); }
         else if (e.code === 'KeyD') { e.preventDefault(); duplicateSelected(); }
+        else if (e.code === 'KeyS' && e.shiftKey) {
+          e.preventDefault();
+          state.snap = !state.snap;
+          $('chipSnap').classList.toggle('on', state.snap);
+          toast(state.snap ? `Snap ON — grid increment ${state.snapValue}` : 'Snap OFF');
+        }
         else if (e.code === 'KeyS') { e.preventDefault(); saveScene(); }
         else if (e.code === 'KeyG' && e.shiftKey) { e.preventDefault(); const g = sel(); if (g?.kind === 'group') ungroupRecord(g); }
         else if (e.code === 'KeyG') { e.preventDefault(); groupSelectedObjects(); }
@@ -3903,8 +4124,9 @@ window.__prismaBooted = false;
       state, addObject, addLight, addCamera, addText, select, setFrame, addKeyframe, applyAnimation,
       sampleKeys, serializeScene, loadSceneData, setAppMode, setEditMode, historyPush, historyUndo,
       historyRedo, deleteObject, renderer, scene, camera, gizmo, onGizmoMove, onGizmoDone, exitEditMode, THREE,
-      setTool, showObjectTab, showSceneTab, setPlaying, bridgeEdges, extrudeFace, importModelFile, exportGLB,
+      setTool, showObjectTab, showSceneTab, setPlaying, bridgeEdges, extrudeFace, subdivideSelected, importModelFile, exportGLB,
       forceAutosave, clearAutosave, frameAll, snapView, startVideoRender, encodeAviMJPEG,
+      alignToGrid, alignSelected, distributeObjects, showSceneStats,
     };
   } catch (err) {
     console.error('Boot failed:', err);
